@@ -275,7 +275,7 @@ public enum DangerDetector {
     }
 
     /// Präfix-Befehle, nach denen das eigentliche Befehlswort kommt.
-    static let commandPrefixes: Set<String> = ["sudo", "doas", "env", "exec", "command", "nohup", "nice", "time", "builtin"]
+    static let commandPrefixes: Set<String> = ["sudo", "doas", "env", "exec", "command", "nohup", "nice", "time", "builtin", "xargs"]
 
     /// Das eigentliche Befehlswort eines Teilbefehls (ohne `sudo`, `env A=b`, `nice -n 5` …).
     static func commandWord(_ words: [String]) -> String? {
@@ -389,7 +389,12 @@ public enum DangerDetector {
             case "|":
                 endSegment()
                 currentPiped = true
-            case ";", "&", "\n", "(", ")", "`", "{", "}":
+            case "(", "{", "&":
+                // `| (sh)`, `| { sh; }`, `|& sh`: direkt nach einer Pipe bleibt die Markierung erhalten.
+                let empty = current.isEmpty && word.isEmpty
+                endSegment()
+                if !(empty && currentPiped) { currentPiped = false }
+            case ";", "\n", ")", "`", "}":
                 endSegment()
                 currentPiped = false
             case "$": endWord()

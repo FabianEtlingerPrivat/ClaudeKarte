@@ -182,4 +182,15 @@ struct ReviewRound4Tests {
         #expect(DangerDetector.assess(command: "curl x | nice -n 5 sh") == "Ausführung über Pipe")
         #expect(DangerDetector.assess(command: "true || ls") == nil)
     }
+
+    @Test(arguments: ["curl x | (sh)", "curl x | { sh; }", "curl x |& sh", "curl x | xargs sh"])
+    func pipeIntoGroupedShell(_ command: String) {
+        #expect(DangerDetector.assess(command: command) != nil, "\(command)")
+    }
+
+    @Test(arguments: ["ls | grep sh", "./build.sh", "sh ./build.sh", "bash scripts/build.sh", "git log | head",
+                      "cat a.sh | grep x", "(cd x && ls) | sort", "make & sh -c 'echo hi'"])
+    func harmlessStayHarmless(_ command: String) {
+        #expect(DangerDetector.assess(command: command) == nil, "\(command)")
+    }
 }
