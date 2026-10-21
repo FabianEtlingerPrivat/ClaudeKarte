@@ -216,9 +216,9 @@ public final class KarteStore {
         case .sessionStart:
             touch(input, phase: .idle)
         case .sessionEnd:
+            // Die „Fertig"-Karte bleibt stehen (sie blendet sich selbst aus); antworten geht nicht mehr.
             passThroughAll(sessionID: sid, reason: .sessionMovedOn)
             sessions.removeValue(forKey: sid)
-            if finished?.sessionID == sid { finished = nil }
             outbox.removeValue(forKey: sid)
         case .userPromptSubmit:
             touch(input, phase: .working)

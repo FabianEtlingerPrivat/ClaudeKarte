@@ -105,7 +105,17 @@ enum TestAPI {
             .object(["id": .string(s.id), "phase": .string(s.phase.rawValue), "project": .string(s.projectName),
                      "mod": .bool(store.isModConnected(sessionID: s.id))])
         }
-        var root: [String: JSONValue] = ["pending": .array(items), "sessions": .array(sessions)]
+        let resolved: [JSONValue] = store.recentResolutions.suffix(10).map { entry in
+            let text: String
+            switch entry.resolution {
+            case .allowed: text = "allowed"
+            case .denied: text = "denied"
+            case .answered: text = "answered"
+            case .passedThrough(let reason): text = "passedThrough:\(reason.rawValue)"
+            }
+            return .object(["id": .string(entry.id.uuidString), "resolution": .string(text)])
+        }
+        var root: [String: JSONValue] = ["pending": .array(items), "sessions": .array(sessions), "resolved": .array(resolved)]
         if let f = store.finished {
             root["finished"] = .object(["session_id": .string(f.sessionID), "summary": .string(f.summary)])
         }

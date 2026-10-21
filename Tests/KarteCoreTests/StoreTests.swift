@@ -213,8 +213,11 @@ struct StoreTests {
         #expect((store.finished?.summary.count ?? 0) <= 224, "gekürzt")
         store.receiveStatus(hook(.userPromptSubmit))
         #expect(store.finished == nil, "eigene Eingabe klappt die Karte ein")
+        store.receiveStatus(hook(.stop, last: "Fertig."))
         store.receiveStatus(hook(.sessionEnd))
         #expect(store.sessions.isEmpty)
+        #expect(store.finished?.summary == "Fertig.", "Fertig-Karte bleibt nach dem Sitzungsende stehen")
+        #expect(store.isModConnected(sessionID: "s1") == false)
     }
 
     @Test func subagentToolsDoNotOverrideMainTool() {
