@@ -11,7 +11,8 @@ Geprüft wird:
   2. Ablehnen  -> Befehl läuft nicht
   3. AskUserQuestion -> Claude bekommt genau die gewählte Option
   4. AskUserQuestion mit eigenem Text -> Claude bekommt genau diesen Text
-  5. Mehrfachauswahl, Host neben dem Hook (wie das VS-Code-Panel), zwei Sitzungen gleichzeitig
+  5. Mehrfachauswahl, Host neben dem Hook (wie das VS-Code-Panel), zwei Sitzungen gleichzeitig,
+     Antworten schreiben über den Mod karte-send
   6. App stürzt mitten in einer Freigabe ab -> kein Hängen, keine Freigabe
   7. App aus -> gleiches Verhalten wie ganz ohne Hooks (fail-open)
 
@@ -120,7 +121,7 @@ def run_claude(prompt, cwd, settings_path, model, extra=None, timeout=300):
         cmd += ["--settings", settings_path]
     cmd += extra or []
     start = time.time()
-    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     elapsed = time.time() - start
     result_text = ""
     try:
@@ -377,6 +378,56 @@ def parallel_case(app, settings, model):
           f"2 Karten gleichzeitig={max_pending >= 2}, A erlaubt -> Datei={a_ok}, B abgelehnt -> Datei={b_ok}")
 
 
+def mod_case(app, settings, model):
+    """„Antworten schreiben": Text aus der Karte kommt über den Mod karte-send als neuer Zug an."""
+    proj = new_project("proj-mod")
+    with open(settings) as f:
+        cfg = json.load(f)
+    cfg["pluginConfigs"] = {"karte-send": {"options": {"token": app.token, "port": PORT}}}
+    mod_settings = os.path.join(WORK, "settings-mod.json")
+    with open(mod_settings, "w") as f:
+        json.dump(cfg, f)
+    os.chmod(mod_settings, 0o600)
+    reply = "Antworte jetzt nur mit dem Wort BANANE."
+    sent = {}
+
+    def client():
+        deadline = time.time() + 90
+        while time.time() < deadline and "status" not in sent:
+            try:
+                st = app.get_state()
+            except Exception:
+                time.sleep(0.3)
+                continue
+            for s in st.get("sessions", []):
+                if s.get("mod"):
+                    sent["session"] = s["id"]
+                    sent["status"] = app.act({"action": "reply", "session_id": s["id"], "text": reply})
+            time.sleep(0.3)
+
+    t = threading.Thread(target=client, daemon=True)
+    t.start()
+    cmd = ["claude", "-p", "Run the shell command `sleep 12` with the Bash tool, then reply exactly: SCHLAF FERTIG",
+           "--model", model, "--setting-sources", "project", "--settings", mod_settings,
+           "--plugin-dir", os.path.join(ROOT, "mod", "karte-send"), "--allowedTools", "Bash(sleep:*)",
+           "--no-session-persistence", "--strict-mcp-config", "--output-format", "stream-json", "--verbose"]
+    p = subprocess.run(cmd, cwd=proj, capture_output=True, text=True, timeout=240, stdin=subprocess.DEVNULL)
+    t.join(2)
+    results, users = [], []
+    for line in p.stdout.splitlines():
+        try:
+            m = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if m.get("type") == "result":
+            results.append((m.get("result") or "").strip())
+        if m.get("type") == "user" and isinstance(m.get("message", {}).get("content"), str):
+            users.append(m["message"]["content"])
+    log(f"  Antwort aus der Karte gesendet: {sent}; Ergebnisse der Züge: {results}")
+    check("Antworten schreiben über den Mod", sent.get("status") == 200 and len(results) >= 2 and results[-1] == "BANANE",
+          f"Mod verbunden und Text zugestellt (Status {sent.get('status')}), Züge: {results}")
+
+
 def crash_case(app, settings, model):
     proj = new_project("proj-crash")
     fname = "crash_e2e.txt"
@@ -450,6 +501,8 @@ def main():
             host_cases(app, settings, args.model)
         if want("parallel"):
             parallel_case(app, settings, args.model)
+        if want("mod"):
+            mod_case(app, settings, args.model)
         if want("crash"):
             crash_case(app, settings, args.model)
     finally:
