@@ -1,0 +1,449 @@
+import Foundation
+import Observation
+
+public enum SessionPhase: String, Sendable, Equatable, Codable {
+    case idle, working, waiting, done
+}
+
+public struct SessionInfo: Sendable, Equatable, Identifiable {
+    public let id: String
+    public var cwd: String?
+    public var projectName: String
+    public var phase: SessionPhase
+    public var currentTool: String?
+    public var waitingMessage: String?
+    public var lastSummary: String?
+    public var startedAt: Date
+    public var lastActivity: Date
+    public var modLastSeen: Date?
+}
+
+public struct PermissionCard: Sendable, Equatable {
+    public var toolName: String
+    /// Kurzer Titel, z. B. „Befehl ausführen".
+    public var title: String
+    /// Hauptinhalt: Befehl, Dateipfad o. Ä. (gekürzt).
+    public var summary: String
+    public var detail: String?
+    /// Grund, falls der Befehl gefährlich ist (dann nur per Gedrückthalten).
+    public var danger: String?
+
+    public init(toolName: String, title: String, summary: String, detail: String? = nil, danger: String? = nil) {
+        self.toolName = toolName
+        self.title = title
+        self.summary = summary
+        self.detail = detail
+        self.danger = danger
+    }
+
+    public static func make(toolName: String, toolInput: JSONValue?) -> PermissionCard {
+        let input = toolInput
+        func s(_ key: String) -> String? { input?[key]?.stringValue }
+        let title: String
+        var summary: String
+        var detail: String?
+        switch toolName {
+        case "Bash":
+            title = "Befehl ausführen"
+            summary = s("command") ?? ""
+            detail = s("description")
+        case "Write":
+            title = "Datei schreiben"
+            summary = s("file_path") ?? ""
+        case "Edit", "MultiEdit":
+            title = "Datei ändern"
+            summary = s("file_path") ?? ""
+        case "NotebookEdit":
+            title = "Notebook ändern"
+            summary = s("notebook_path") ?? ""
+        case "WebFetch":
+            title = "Webseite abrufen"
+            summary = s("url") ?? ""
+        case "WebSearch":
+            title = "Im Web suchen"
+            summary = s("query") ?? ""
+        case "ExitPlanMode":
+            title = "Plan umsetzen"
+            summary = s("plan") ?? "Plan-Modus verlassen"
+        default:
+            title = toolName.hasPrefix("mcp__") ? "Werkzeug benutzen" : "\(toolName) benutzen"
+            summary = toolName
+            if let obj = input?.objectValue, !obj.isEmpty,
+               let data = try? JSONEncoder().encode(input), let text = String(data: data, encoding: .utf8) {
+                detail = text
+            }
+        }
+        if summary.isEmpty { summary = toolName }
+        return PermissionCard(
+            toolName: toolName,
+            title: title,
+            summary: TextTools.display(summary, maxChars: 500, maxLines: 8),
+            detail: detail.map { TextTools.display($0, maxChars: 200, maxLines: 3) },
+            danger: DangerDetector.assess(toolName: toolName, toolInput: input)
+        )
+    }
+}
+
+public struct QuestionCard: Sendable, Equatable {
+    public var questions: [Question]
+    public var originalInput: JSONValue
+    public var toolUseID: String?
+}
+
+public enum PendingKind: Sendable, Equatable {
+    case permission(PermissionCard)
+    case question(QuestionCard)
+}
+
+public struct PendingItem: Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let sessionID: String
+    public var projectName: String
+    public var agentType: String?
+    public let createdAt: Date
+    public var kind: PendingKind
+    /// Zum Wiedererkennen, wenn das Werkzeug anderswo entschieden wurde.
+    var toolName: String
+    var toolInput: JSONValue?
+    var toolUseID: String?
+}
+
+public struct FinishedCard: Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let sessionID: String
+    public var projectName: String
+    public var summary: String
+    public let createdAt: Date
+}
+
+/// Wie ein offener Eintrag erledigt wurde.
+public enum Resolution: Sendable, Equatable {
+    case allowed
+    case denied
+    case answered([String: String])
+    /// Keine Entscheidung der App: Claude Code macht normal weiter.
+    case passedThrough(PassReason)
+
+    public enum PassReason: String, Sendable, Equatable {
+        case userChoseTerminal, timeout, clientGone, decidedElsewhere, sessionMovedOn, replaced, shutdown
+    }
+}
+
+public struct StoreConfig: Sendable {
+    /// Wie lange eine Freigabe/Frage höchstens offen bleibt (unter dem Hook-Timeout von 590 s).
+    public var holdTimeout: Duration
+    /// Längste Wartezeit eines Mod-Abrufs.
+    public var maxPollWait: Duration
+    /// Wie lange ein Mod als verbunden gilt.
+    public var modFreshness: TimeInterval
+    public var denyMessage: String
+
+    public init(holdTimeout: Duration = .seconds(580), maxPollWait: Duration = .seconds(25), modFreshness: TimeInterval = 60,
+                denyMessage: String = "Abgelehnt in ClaudeKarte.") {
+        self.holdTimeout = holdTimeout
+        self.maxPollWait = maxPollWait
+        self.modFreshness = modFreshness
+        self.denyMessage = denyMessage
+    }
+}
+
+/// Zustand der App: Sitzungen, Warteschlange offener Freigaben und Fragen,
+/// „Fertig"-Karte und Nachrichten für den Mod. Läuft auf dem Main Actor.
+@MainActor
+@Observable
+public final class KarteStore {
+    public private(set) var sessions: [String: SessionInfo] = [:]
+    public private(set) var queue: [PendingItem] = []
+    public private(set) var finished: FinishedCard?
+    /// Die letzten Erledigungen (nur im Speicher, für Tests und die Test-Schnittstelle).
+    public private(set) var recentResolutions: [(id: UUID, resolution: Resolution)] = []
+
+    public let config: StoreConfig
+    private let now: () -> Date
+
+    @ObservationIgnored private var sinks: [UUID: ResponseSink] = [:]
+    @ObservationIgnored private var timeouts: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var outbox: [String: [String]] = [:]
+    @ObservationIgnored private var pollers: [String: [(id: UUID, sink: ResponseSink, task: Task<Void, Never>)]] = [:]
+
+    public init(config: StoreConfig = StoreConfig(), now: @escaping () -> Date = Date.init) {
+        self.config = config
+        self.now = now
+    }
+
+    public var current: PendingItem? { queue.first }
+
+    public var sortedSessions: [SessionInfo] {
+        sessions.values.sorted { $0.lastActivity > $1.lastActivity }
+    }
+
+    public func isModConnected(sessionID: String) -> Bool {
+        guard let seen = sessions[sessionID]?.modLastSeen else { return false }
+        return now().timeIntervalSince(seen) < config.modFreshness
+    }
+
+    // MARK: - Hook-Eingang
+
+    /// Freigabe-Anfrage (`PermissionRequest`). Hält die Antwort bis zur Entscheidung.
+    public func receivePermission(_ input: HookInput, sink: ResponseSink) {
+        let tool = input.toolName ?? "?"
+        touch(input, phase: .waiting)
+        // Fragen laufen über den PreToolUse-Hook; hier nicht doppelt anzeigen.
+        if tool == "AskUserQuestion" {
+            sink.send(.json(HookReply.passThrough))
+            return
+        }
+        let card = PermissionCard.make(toolName: tool, toolInput: input.toolInput)
+        enqueue(input, kind: .permission(card), sink: sink)
+    }
+
+    /// `PreToolUse` mit `AskUserQuestion`. Hält die Antwort bis zur Auswahl.
+    public func receiveQuestion(_ input: HookInput, sink: ResponseSink) {
+        touch(input, phase: .waiting)
+        guard input.toolName == "AskUserQuestion", let original = input.toolInput,
+              let questions = Question.parseList(from: original) else {
+            sink.send(.json(HookReply.passThrough))
+            return
+        }
+        let card = QuestionCard(questions: questions, originalInput: original, toolUseID: input.toolUseID)
+        enqueue(input, kind: .question(card), sink: sink)
+    }
+
+    /// Alle übrigen Ereignisse: Status aktualisieren, sofort antworten.
+    public func receiveStatus(_ input: HookInput) {
+        let sid = input.sessionID
+        switch input.event {
+        case .sessionStart:
+            touch(input, phase: .idle)
+        case .sessionEnd:
+            passThroughAll(sessionID: sid, reason: .sessionMovedOn)
+            sessions.removeValue(forKey: sid)
+            if finished?.sessionID == sid { finished = nil }
+            outbox.removeValue(forKey: sid)
+        case .userPromptSubmit:
+            touch(input, phase: .working)
+            sessions[sid]?.currentTool = nil
+            sessions[sid]?.waitingMessage = nil
+            if finished?.sessionID == sid { finished = nil }
+            passThroughAll(sessionID: sid, reason: .sessionMovedOn)
+        case .preToolUse:
+            touch(input, phase: hasPending(sessionID: sid) ? .waiting : .working)
+            if input.agentID == nil { sessions[sid]?.currentTool = input.toolName }
+        case .postToolUse:
+            resolveElsewhere(input)
+            touch(input, phase: hasPending(sessionID: sid) ? .waiting : .working)
+            if input.agentID == nil { sessions[sid]?.currentTool = nil }
+        case .notification:
+            touch(input, phase: .waiting)
+            sessions[sid]?.waitingMessage = input.message.map { TextTools.oneLine($0, maxChars: 120) }
+        case .stop:
+            passThroughAll(sessionID: sid, reason: .sessionMovedOn)
+            touch(input, phase: .done)
+            sessions[sid]?.currentTool = nil
+            let text = TextTools.oneLine(input.lastAssistantMessage ?? "", maxChars: 220)
+            sessions[sid]?.lastSummary = text
+            finished = FinishedCard(id: UUID(), sessionID: sid, projectName: sessions[sid]?.projectName ?? "Claude",
+                                    summary: text.isEmpty ? "Fertig." : text, createdAt: now())
+        case .permissionRequest:
+            break
+        }
+    }
+
+    // MARK: - Entscheidungen (nur durch Klick bzw. Test-Schnittstelle)
+
+    @discardableResult
+    public func allow(_ id: UUID) -> Bool {
+        guard let item = item(id), case .permission = item.kind else { return false }
+        return resolve(id, .allowed, body: HookReply.permissionAllow())
+    }
+
+    @discardableResult
+    public func deny(_ id: UUID, message: String? = nil) -> Bool {
+        guard let item = item(id), case .permission = item.kind else { return false }
+        return resolve(id, .denied, body: HookReply.permissionDeny(message: message ?? config.denyMessage))
+    }
+
+    /// Antworten auf eine Frage. Schlüssel: Frage-Text; Wert: Antwort (Mehrfachauswahl mit „, " verbunden).
+    @discardableResult
+    public func answer(_ id: UUID, answers: [String: String]) -> Bool {
+        guard let item = item(id), case .question(let card) = item.kind else { return false }
+        let expected = Set(card.questions.map(\.question))
+        let cleaned = answers.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard Set(cleaned.keys) == expected, cleaned.values.allSatisfy({ !$0.isEmpty && $0.count <= 2000 }) else { return false }
+        return resolve(id, .answered(cleaned), body: HookReply.askAnswer(originalInput: card.originalInput, answers: cleaned))
+    }
+
+    /// „Im Terminal antworten": Karte schließen, Claude Code fragt selbst.
+    @discardableResult
+    public func passThrough(_ id: UUID) -> Bool {
+        resolve(id, .passedThrough(.userChoseTerminal), body: HookReply.passThrough)
+    }
+
+    public func dismissFinished() {
+        finished = nil
+    }
+
+    /// Alle offenen Anfragen ohne Entscheidung beantworten (z. B. beim Beenden der App).
+    public func shutdown() {
+        for item in queue { resolve(item.id, .passedThrough(.shutdown), body: HookReply.passThrough) }
+        for (_, list) in pollers { for p in list { p.task.cancel(); p.sink.send(.noContent) } }
+        pollers.removeAll()
+    }
+
+    // MARK: - Nachrichten für den Mod („Antworten schreiben")
+
+    /// Legt eine Nachricht für die Sitzung bereit. `false`, wenn kein Mod verbunden ist.
+    @discardableResult
+    public func sendReply(sessionID: String, text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 20_000, isModConnected(sessionID: sessionID) else { return false }
+        if var list = pollers[sessionID], !list.isEmpty {
+            let p = list.removeFirst()
+            pollers[sessionID] = list
+            p.task.cancel()
+            if p.sink.send(.json(Self.messageBody(trimmed))) {
+                markReplied(sessionID)
+                return true
+            }
+        }
+        outbox[sessionID, default: []].append(trimmed)
+        markReplied(sessionID)
+        return true
+    }
+
+    /// Abruf des Mods. Antwortet sofort mit einer Nachricht oder wartet bis `wait`, dann 204.
+    public func pollMessage(sessionID: String, wait: Duration, sink: ResponseSink) {
+        if sessions[sessionID] == nil {
+            sessions[sessionID] = SessionInfo(id: sessionID, cwd: nil, projectName: "Claude", phase: .idle,
+                                              startedAt: now(), lastActivity: now())
+        }
+        sessions[sessionID]?.modLastSeen = now()
+        if var list = outbox[sessionID], !list.isEmpty {
+            let text = list.removeFirst()
+            outbox[sessionID] = list.isEmpty ? nil : list
+            sink.send(.json(Self.messageBody(text)))
+            return
+        }
+        let pollID = UUID()
+        let limit = min(wait, config.maxPollWait)
+        let task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: limit)
+            guard !Task.isCancelled else { return }
+            self?.endPoll(sessionID: sessionID, pollID: pollID)
+        }
+        // Nur ein wartender Abruf je Sitzung; ein älterer wird beendet.
+        if let old = pollers[sessionID] {
+            for p in old { p.task.cancel(); p.sink.send(.noContent) }
+        }
+        pollers[sessionID] = [(pollID, sink, task)]
+        sink.onClientClose { [weak self] in
+            Task { @MainActor in self?.endPoll(sessionID: sessionID, pollID: pollID) }
+        }
+    }
+
+    private func endPoll(sessionID: String, pollID: UUID) {
+        guard var list = pollers[sessionID], let i = list.firstIndex(where: { $0.id == pollID }) else { return }
+        let p = list.remove(at: i)
+        pollers[sessionID] = list.isEmpty ? nil : list
+        p.task.cancel()
+        p.sink.send(.noContent)
+        sessions[sessionID]?.modLastSeen = now()
+    }
+
+    private static func messageBody(_ text: String) -> Data {
+        HookReply.encode(["text": .string(text)])
+    }
+
+    private func markReplied(_ sessionID: String) {
+        if finished?.sessionID == sessionID { finished = nil }
+        sessions[sessionID]?.phase = .working
+    }
+
+    // MARK: - Intern
+
+    private func item(_ id: UUID) -> PendingItem? { queue.first { $0.id == id } }
+
+    private func hasPending(sessionID: String) -> Bool { queue.contains { $0.sessionID == sessionID } }
+
+    private func touch(_ input: HookInput, phase: SessionPhase) {
+        let sid = input.sessionID
+        let t = now()
+        if var s = sessions[sid] {
+            s.lastActivity = t
+            s.phase = phase
+            if let cwd = input.cwd, input.agentID == nil {
+                s.cwd = cwd
+                s.projectName = TextTools.projectName(cwd: cwd)
+            }
+            sessions[sid] = s
+        } else {
+            sessions[sid] = SessionInfo(id: sid, cwd: input.cwd, projectName: TextTools.projectName(cwd: input.cwd),
+                                        phase: phase, startedAt: t, lastActivity: t)
+        }
+        if phase != .done, finished?.sessionID == sid, input.event != .notification { finished = nil }
+    }
+
+    private func enqueue(_ input: HookInput, kind: PendingKind, sink: ResponseSink) {
+        let id = UUID()
+        let item = PendingItem(id: id, sessionID: input.sessionID,
+                               projectName: sessions[input.sessionID]?.projectName ?? TextTools.projectName(cwd: input.cwd),
+                               agentType: input.agentID != nil ? (input.agentType ?? "Subagent") : nil,
+                               createdAt: now(), kind: kind, toolName: input.toolName ?? "?",
+                               toolInput: input.toolInput, toolUseID: input.toolUseID)
+        queue.append(item)
+        sinks[id] = sink
+        sink.onClientClose { [weak self] in
+            Task { @MainActor in self?.clientGone(id) }
+        }
+        let timeout = config.holdTimeout
+        timeouts[id] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            self?.resolve(id, .passedThrough(.timeout), body: HookReply.passThrough)
+        }
+    }
+
+    private func clientGone(_ id: UUID) {
+        guard item(id) != nil else { return }
+        finish(id, .passedThrough(.clientGone))
+    }
+
+    /// Ein `PostToolUse` zeigt, dass das Werkzeug lief: die Frage/Freigabe wurde anderswo entschieden.
+    private func resolveElsewhere(_ input: HookInput) {
+        let matches = queue.filter { item in
+            guard item.sessionID == input.sessionID, item.toolName == input.toolName else { return false }
+            if let a = item.toolUseID, let b = input.toolUseID { return a == b }
+            return item.toolInput == input.toolInput
+        }
+        for item in matches { resolve(item.id, .passedThrough(.decidedElsewhere), body: HookReply.passThrough) }
+    }
+
+    private func passThroughAll(sessionID: String, reason: Resolution.PassReason) {
+        for item in queue where item.sessionID == sessionID {
+            resolve(item.id, .passedThrough(reason), body: HookReply.passThrough)
+        }
+    }
+
+    @discardableResult
+    private func resolve(_ id: UUID, _ resolution: Resolution, body: Data) -> Bool {
+        guard let sink = sinks[id] else { return false }
+        let sent = sink.send(.json(body))
+        finish(id, sent ? resolution : .passedThrough(.clientGone))
+        return sent
+    }
+
+    private func finish(_ id: UUID, _ resolution: Resolution) {
+        guard let index = queue.firstIndex(where: { $0.id == id }) else { return }
+        let item = queue.remove(at: index)
+        sinks.removeValue(forKey: id)
+        timeouts.removeValue(forKey: id)?.cancel()
+        recentResolutions.append((id, resolution))
+        if recentResolutions.count > 50 { recentResolutions.removeFirst(recentResolutions.count - 50) }
+        if !hasPending(sessionID: item.sessionID), sessions[item.sessionID]?.phase == .waiting {
+            switch resolution {
+            case .allowed, .answered: sessions[item.sessionID]?.phase = .working
+            default: break
+            }
+        }
+    }
+}

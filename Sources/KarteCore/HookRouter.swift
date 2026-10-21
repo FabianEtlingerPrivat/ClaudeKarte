@@ -1,0 +1,137 @@
+import Foundation
+
+/// Verteilt geprüfte Anfragen an den `KarteStore`.
+///
+/// Wege (alle mit `?t=<Token>`):
+/// - `POST /hook/permission` – `PermissionRequest`, wartet auf Klick
+/// - `POST /hook/ask`        – `PreToolUse` für `AskUserQuestion`, wartet auf Auswahl
+/// - `POST /hook/status`     – alle übrigen Ereignisse, sofort leere Antwort
+/// - `GET  /mod/next?session=<id>&wait=<s>` – Nachrichten für den Mod
+/// - `GET  /test/state`, `POST /test/act` – nur wenn die Test-Schnittstelle eingeschaltet ist
+public final class HookRouter: HookRequestHandler, @unchecked Sendable {
+    private let store: KarteStore
+    public let testAPIEnabled: Bool
+
+    public init(store: KarteStore, testAPIEnabled: Bool = false) {
+        self.store = store
+        self.testAPIEnabled = testAPIEnabled
+    }
+
+    public func handle(_ request: HTTPRequest, sink: ResponseSink) {
+        switch (request.method, request.path) {
+        case ("POST", "/hook/permission"), ("POST", "/hook/ask"), ("POST", "/hook/status"):
+            handleHook(request, sink: sink)
+        case ("GET", "/mod/next"):
+            handleModPoll(request, sink: sink)
+        case ("GET", "/test/state") where testAPIEnabled:
+            onMain { store in sink.send(.json(TestAPI.state(store))) }
+        case ("POST", "/test/act") where testAPIEnabled:
+            onMain { store in sink.send(TestAPI.act(store, body: request.body)) }
+        case (_, "/hook/permission"), (_, "/hook/ask"), (_, "/hook/status"), (_, "/mod/next"):
+            sink.send(HTTPResponse(status: 405))
+        default:
+            sink.send(.notFound)
+        }
+    }
+
+    private func handleHook(_ request: HTTPRequest, sink: ResponseSink) {
+        let input: HookInput
+        do {
+            input = try HookInput.parse(request.body)
+        } catch {
+            // Nicht-2xx: Claude Code wertet das als nicht-blockierenden Fehler und macht normal weiter.
+            sink.send(HTTPResponse(status: 422))
+            return
+        }
+        switch request.path {
+        case "/hook/permission":
+            guard input.event == .permissionRequest else { sink.send(HTTPResponse(status: 422)); return }
+            onMain { $0.receivePermission(input, sink: sink) }
+        case "/hook/ask":
+            guard input.event == .preToolUse else { sink.send(HTTPResponse(status: 422)); return }
+            onMain { $0.receiveQuestion(input, sink: sink) }
+        default:
+            guard input.event != .permissionRequest else { sink.send(HTTPResponse(status: 422)); return }
+            // Erst antworten, dann den Zustand aktualisieren: Claude Code soll nie auf die Anzeige warten.
+            sink.send(.ok)
+            onMain { $0.receiveStatus(input) }
+        }
+    }
+
+    private func handleModPoll(_ request: HTTPRequest, sink: ResponseSink) {
+        guard let session = request.query["session"], !session.isEmpty, session.count <= HookInput.maxIdentifierLength,
+              session.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
+            sink.send(HTTPResponse(status: 400))
+            return
+        }
+        let seconds = Int(request.query["wait"] ?? "") ?? 25
+        let wait = Duration.seconds(max(0, min(seconds, 25)))
+        onMain { $0.pollMessage(sessionID: session, wait: wait, sink: sink) }
+    }
+
+    /// Reihenfolge bleibt erhalten (FIFO über die Main-Queue).
+    private func onMain(_ work: @escaping @MainActor (KarteStore) -> Void) {
+        let store = self.store
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { work(store) }
+        }
+    }
+}
+
+/// Test-Schnittstelle für den automatischen Ende-zu-Ende-Test.
+/// Nur aktiv, wenn die App mit `--test-api` gestartet wird. Sie löst dieselben
+/// Aktionen aus wie die Knöpfe der Karte.
+enum TestAPI {
+    @MainActor
+    static func state(_ store: KarteStore) -> Data {
+        let items: [JSONValue] = store.queue.map { item in
+            var o: [String: JSONValue] = ["id": .string(item.id.uuidString), "session_id": .string(item.sessionID)]
+            switch item.kind {
+            case .permission(let card):
+                o["kind"] = .string("permission")
+                o["tool"] = .string(card.toolName)
+                o["summary"] = .string(card.summary)
+                o["danger"] = card.danger.map(JSONValue.string) ?? .null
+            case .question(let card):
+                o["kind"] = .string("question")
+                o["questions"] = .array(card.questions.map { q in
+                    .object(["question": .string(q.question), "multiSelect": .bool(q.multiSelect),
+                             "options": .array(q.options.map { .string($0.label) })])
+                })
+            }
+            return .object(o)
+        }
+        let sessions: [JSONValue] = store.sortedSessions.map { s in
+            .object(["id": .string(s.id), "phase": .string(s.phase.rawValue), "project": .string(s.projectName),
+                     "mod": .bool(store.isModConnected(sessionID: s.id))])
+        }
+        var root: [String: JSONValue] = ["pending": .array(items), "sessions": .array(sessions)]
+        if let f = store.finished {
+            root["finished"] = .object(["session_id": .string(f.sessionID), "summary": .string(f.summary)])
+        }
+        return HookReply.encode(root)
+    }
+
+    @MainActor
+    static func act(_ store: KarteStore, body: Data) -> HTTPResponse {
+        guard let v = try? JSONDecoder().decode(JSONValue.self, from: body), let action = v["action"]?.stringValue else {
+            return HTTPResponse(status: 400)
+        }
+        if action == "reply" {
+            guard let sid = v["session_id"]?.stringValue, let text = v["text"]?.stringValue else { return HTTPResponse(status: 400) }
+            return store.sendReply(sessionID: sid, text: text) ? .ok : HTTPResponse(status: 409)
+        }
+        guard let idText = v["id"]?.stringValue, let id = UUID(uuidString: idText) else { return HTTPResponse(status: 400) }
+        let ok: Bool
+        switch action {
+        case "allow": ok = store.allow(id)
+        case "deny": ok = store.deny(id)
+        case "terminal": ok = store.passThrough(id)
+        case "answer":
+            let answers = (v["answers"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
+            ok = store.answer(id, answers: answers)
+        default: return HTTPResponse(status: 400)
+        }
+        return ok ? .ok : HTTPResponse(status: 409)
+    }
+}
