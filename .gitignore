@@ -1,0 +1,8 @@
+.build/
+.work/
+build/
+.swiftpm/
+DerivedData/
+*.xcuserstate
+.DS_Store
+mod/claude-karte-send/.claude-plugin/types/
