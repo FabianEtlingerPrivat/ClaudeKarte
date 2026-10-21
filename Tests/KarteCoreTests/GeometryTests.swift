@@ -31,7 +31,7 @@ struct GeometryTests {
         let g = NotchGeometry.make(screenFrame: second, safeAreaTop: 38,
                                    topLeftArea: CGRect(x: 0, y: 944, width: 662, height: 38),
                                    topRightArea: CGRect(x: 850, y: 944, width: 662, height: 38))
-        #expect(g.notchRect.minX == 1470 + 662)
+        #expect(g.notchRect.minX == CGFloat(2132))
         #expect(g.notchRect.width == 188)
         #expect(g.notchRect.maxY == second.maxY)
     }
