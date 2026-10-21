@@ -3,19 +3,27 @@ import KarteCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var statusItem: NSStatusItem?
+    private var controller: AppController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: KarteInfo.name)
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "\(KarteInfo.name) \(KarteInfo.version)", action: nil, keyEquivalent: ""))
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        item.menu = menu
-        statusItem = item
+        let options = LaunchOptions.parse(CommandLine.arguments, environment: ProcessInfo.processInfo.environment)
+        let controller = AppController(options: options)
+        self.controller = controller
+        controller.start()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        controller?.shutdown()
     }
 }
+
+// Beim Beenden per Signal (z. B. aus dem Test) offene Anfragen ohne Entscheidung schließen.
+signal(SIGTERM, SIG_IGN)
+let sigterm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+sigterm.setEventHandler {
+    MainActor.assumeIsolated { NSApp.terminate(nil) }
+}
+sigterm.resume()
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

@@ -145,15 +145,15 @@ public struct Question: Sendable, Equatable, Hashable {
         self.multiSelect = multiSelect
     }
 
-    /// Liest die Fragen aus einem `tool_input`. Ungültige Form: `nil`,
-    /// dann zeigt die App keine Karte und Claude Code fragt wie gewohnt.
+    /// Liest die Fragen aus einem `tool_input` (1–4 Fragen mit je 1–4 Optionen, wie beim Werkzeug).
+    /// Ungültige Form: `nil`, dann zeigt die App keine Karte und Claude Code fragt wie gewohnt.
     public static func parseList(from toolInput: JSONValue?) -> [Question]? {
         guard let list = toolInput?["questions"]?.arrayValue, (1...4).contains(list.count) else { return nil }
         var result: [Question] = []
         var seen = Set<String>()
         for item in list {
             guard let text = item["question"]?.stringValue, !text.isEmpty, !seen.contains(text),
-                  let opts = item["options"]?.arrayValue, (1...8).contains(opts.count) else { return nil }
+                  let opts = item["options"]?.arrayValue, (1...4).contains(opts.count) else { return nil }
             seen.insert(text)
             var options: [QuestionOption] = []
             for opt in opts {

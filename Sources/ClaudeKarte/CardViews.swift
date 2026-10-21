@@ -1,0 +1,592 @@
+import AppKit
+import KarteCore
+import SwiftUI
+
+/// Was die Karte gerade zeigt.
+enum CardDisplay: Equatable {
+    case pending(PendingItem, index: Int, total: Int)
+    case finished(FinishedCard, modConnected: Bool)
+
+    var key: String {
+        switch self {
+        case .pending(let item, _, _): "p-\(item.id)"
+        case .finished(let card, _): "f-\(card.id)"
+        }
+    }
+}
+
+/// Kurzlebiger Zustand der Bedienung (Auswahl, eigener Text). Wird je Karte zurückgesetzt.
+@MainActor
+@Observable
+final class CardUIState {
+    var itemKey: String = ""
+    var page = 0
+    var selections: [Int: Set<String>] = [:]
+    var customText: [Int: String] = [:]
+    var customActive: [Int: Bool] = [:]
+    var answers: [String: String] = [:]
+    var replyText = ""
+    var isHovering = false
+    var isEditing = false
+
+    func reset(for key: String) {
+        guard key != itemKey else { return }
+        itemKey = key
+        page = 0
+        selections = [:]
+        customText = [:]
+        customActive = [:]
+        answers = [:]
+        replyText = ""
+        isEditing = false
+    }
+}
+
+/// Aktionen der Karte (vom App-Controller bereitgestellt).
+@MainActor
+struct CardActions {
+    var allow: (UUID) -> Void
+    var deny: (UUID) -> Void
+    var terminal: (UUID) -> Void
+    var answer: (UUID, [String: String]) -> Void
+    var dismissFinished: () -> Void
+    var reply: (String, String) -> Void
+}
+
+/// Geometrie, die die Ansicht braucht.
+@MainActor
+@Observable
+final class CardGeometry {
+    var notchSize = CGSize(width: 180, height: 32)
+    var hasNotch = true
+}
+
+// MARK: - Wurzel
+
+struct CardRootView: View {
+    let display: () -> CardDisplay?
+    let ui: CardUIState
+    let geometry: CardGeometry
+    let actions: CardActions
+
+    @Namespace private var ns
+
+    var body: some View {
+        let current = display()
+        let expanded = current != nil
+        VStack(spacing: 0) {
+            Color.clear.frame(height: geometry.notchSize.height)
+            if let current {
+                CardContent(display: current, ui: ui, actions: actions, ns: ns)
+                    .id(current.key)
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .scale(scale: 0.92, anchor: .top)).animation(.easeOut(duration: 0.22).delay(0.08)),
+                        removal: .opacity.animation(.easeIn(duration: 0.12))))
+                    .padding(.horizontal, Layout.padding + Layout.earRadius)
+                    .padding(.top, 6)
+                    .padding(.bottom, Layout.padding)
+            }
+        }
+        .frame(width: expanded ? Layout.cardWidth : max(geometry.notchSize.width - 12, 40),
+               height: expanded ? nil : max(geometry.notchSize.height - 4, 10), alignment: .top)
+        .background(
+            CardShape(ear: expanded ? Layout.earRadius : 0, bottom: expanded ? Layout.bottomRadius : 8)
+                .fill(Color.black)
+                .shadow(color: .black.opacity(expanded ? 0.5 : 0), radius: 16, y: 8)
+        )
+        .clipShape(CardShape(ear: expanded ? Layout.earRadius : 0, bottom: expanded ? Layout.bottomRadius : 8))
+        .opacity(expanded || geometry.hasNotch ? 1 : 0)
+        .onHover { ui.isHovering = $0 }
+        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: current?.key)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: ui.page)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// Schwarze Form: oben bündig mit der Notch (mit weichen „Ohren"), unten abgerundet.
+struct CardShape: Shape {
+    var ear: CGFloat
+    var bottom: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(ear, bottom) }
+        set { ear = newValue.first; bottom = newValue.second }
+    }
+
+    func path(in r: CGRect) -> Path {
+        let e = min(ear, r.width / 4)
+        let b = min(bottom, (r.width - 2 * e) / 2, r.height / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - e, y: r.minY + e), control: CGPoint(x: r.maxX - e, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - e, y: r.maxY - b))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - e - b, y: r.maxY), control: CGPoint(x: r.maxX - e, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + e + b, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX + e, y: r.maxY - b), control: CGPoint(x: r.minX + e, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + e, y: r.minY + e))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.minY), control: CGPoint(x: r.minX + e, y: r.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct CardContent: View {
+    let display: CardDisplay
+    let ui: CardUIState
+    let actions: CardActions
+    let ns: Namespace.ID
+
+    var body: some View {
+        switch display {
+        case .pending(let item, let index, let total):
+            VStack(alignment: .leading, spacing: 12) {
+                CardHeader(project: item.projectName, agent: item.agentType, counter: total > 1 ? "\(index + 1) von \(total)" : nil,
+                           status: .waiting, ns: ns)
+                switch item.kind {
+                case .permission(let card):
+                    PermissionView(item: item, card: card, actions: actions)
+                case .question(let card):
+                    QuestionView(item: item, card: card, ui: ui, actions: actions)
+                }
+            }
+        case .finished(let card, let modConnected):
+            FinishedView(card: card, modConnected: modConnected, ui: ui, actions: actions, ns: ns)
+        }
+    }
+}
+
+// MARK: - Bausteine
+
+enum StatusTone {
+    case waiting, done, working
+
+    var color: Color {
+        switch self {
+        case .waiting: Color(red: 1.0, green: 0.62, blue: 0.2)
+        case .done: Color(red: 0.25, green: 0.84, blue: 0.45)
+        case .working: Color(red: 0.4, green: 0.6, blue: 1.0)
+        }
+    }
+}
+
+struct CardHeader: View {
+    let project: String
+    let agent: String?
+    let counter: String?
+    let status: StatusTone
+    let ns: Namespace.ID
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Circle().fill(status.color).frame(width: 7, height: 7)
+                .matchedGeometryEffect(id: "status-dot", in: ns)
+            Text(project)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .lineLimit(1)
+                .matchedGeometryEffect(id: "project", in: ns)
+            if let agent {
+                Text("· \(agent)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if let counter {
+                Text(counter)
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
+            }
+        }
+    }
+}
+
+enum PillKind { case primary, secondary, danger, quiet }
+
+struct PillButtonStyle: ButtonStyle {
+    var kind: PillKind
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: kind == .quiet ? .regular : .semibold))
+            .padding(.horizontal, kind == .quiet ? 6 : 14)
+            .padding(.vertical, 7)
+            .foregroundStyle(foreground)
+            .background(Capsule().fill(background.opacity(configuration.isPressed ? 0.75 : 1)))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(Capsule())
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .primary: .black
+        case .secondary: .white
+        case .danger: .white
+        case .quiet: .white.opacity(0.55)
+        }
+    }
+
+    private var background: Color {
+        switch kind {
+        case .primary: .white
+        case .secondary: .white.opacity(0.14)
+        case .danger: Color(red: 0.92, green: 0.22, blue: 0.2)
+        case .quiet: .clear
+        }
+    }
+}
+
+/// Erlauben bei gefährlichen Befehlen: Knopf gedrückt halten, bis der Balken voll ist.
+struct HoldToConfirmButton: View {
+    let title: String
+    let duration: Double
+    let action: () -> Void
+    @State private var progress: CGFloat = 0
+    @State private var fired = false
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .foregroundStyle(.white)
+            .background(
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(red: 0.92, green: 0.22, blue: 0.2).opacity(0.35))
+                    GeometryReader { g in
+                        Capsule().fill(Color(red: 0.92, green: 0.22, blue: 0.2))
+                            .frame(width: max(g.size.height, g.size.width * progress))
+                            .opacity(progress > 0 ? 1 : 0)
+                    }
+                }
+            )
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+            .onLongPressGesture(minimumDuration: duration, maximumDistance: 30) {
+                guard !fired else { return }
+                fired = true
+                action()
+            } onPressingChanged: { pressing in
+                withAnimation(pressing ? .linear(duration: duration) : .easeOut(duration: 0.2)) {
+                    progress = pressing ? 1 : 0
+                }
+            }
+            .accessibilityLabel(Text(title))
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - Freigabe
+
+struct PermissionView: View {
+    let item: PendingItem
+    let card: PermissionCard
+    let actions: CardActions
+
+    var icon: String {
+        switch card.toolName {
+        case "Bash": "terminal.fill"
+        case "Write", "Edit", "MultiEdit", "NotebookEdit": "doc.text.fill"
+        case "WebFetch", "WebSearch": "globe"
+        default: "wrench.and.screwdriver.fill"
+        }
+    }
+
+    var body: some View {
+        let danger = card.danger != nil
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: danger ? "exclamationmark.triangle.fill" : icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(danger ? Color(red: 1, green: 0.35, blue: 0.3) : .white.opacity(0.8))
+                Text(card.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 4)
+                if let reason = card.danger {
+                    Text("Gefährlich · \(reason)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(Color(red: 0.92, green: 0.22, blue: 0.2)))
+                }
+            }
+            Text(card.summary)
+                .font(.system(size: 12.5, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.92))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(danger ? Color(red: 0.35, green: 0.05, blue: 0.05) : Color.white.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(danger ? Color(red: 0.92, green: 0.22, blue: 0.2) : .clear, lineWidth: 1))
+            if let detail = card.detail {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Button("Im Terminal") { actions.terminal(item.id) }
+                    .buttonStyle(PillButtonStyle(kind: .quiet))
+                    .help("Karte schließen und in Claude Code selbst entscheiden")
+                Spacer()
+                Button("Ablehnen") { actions.deny(item.id) }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                if danger {
+                    HoldToConfirmButton(title: "Halten zum Erlauben", duration: 1.2) { actions.allow(item.id) }
+                } else {
+                    Button("Erlauben") { actions.allow(item.id) }
+                        .buttonStyle(PillButtonStyle(kind: .primary))
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+}
+
+// MARK: - Frage
+
+struct QuestionView: View {
+    let item: PendingItem
+    let card: QuestionCard
+    let ui: CardUIState
+    let actions: CardActions
+
+    var body: some View {
+        let index = min(ui.page, card.questions.count - 1)
+        let q = card.questions[index]
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if let header = q.header, !header.isEmpty {
+                    Text(TextTools.display(header, maxChars: 24, maxLines: 1).uppercased())
+                        .font(.system(size: 10.5, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Capsule().fill(Color(red: 0.75, green: 0.68, blue: 1.0)))
+                }
+                if card.questions.count > 1 {
+                    Text("Frage \(index + 1) von \(card.questions.count)")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                }
+                if q.multiSelect {
+                    Text("Mehrfachauswahl").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            Text(TextTools.display(q.question, maxChars: 300, maxLines: 4))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 6) {
+                ForEach(Array(q.options.enumerated()), id: \.offset) { _, option in
+                    OptionRow(option: option, multi: q.multiSelect,
+                              selected: ui.selections[index]?.contains(option.label) ?? false) {
+                        choose(option.label, question: q, index: index)
+                    }
+                }
+            }
+            CustomAnswerField(ui: ui, index: index) { text in
+                record(text, question: q, index: index)
+            }
+            HStack(spacing: 8) {
+                Button("Im Terminal") { actions.terminal(item.id) }
+                    .buttonStyle(PillButtonStyle(kind: .quiet))
+                Spacer()
+                if q.multiSelect {
+                    let chosen = q.options.map(\.label).filter { ui.selections[index]?.contains($0) ?? false }
+                    Button(index + 1 < card.questions.count ? "Weiter" : "Senden") {
+                        record(chosen.joined(separator: ", "), question: q, index: index)
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .primary))
+                    .disabled(chosen.isEmpty)
+                    .opacity(chosen.isEmpty ? 0.4 : 1)
+                }
+            }
+        }
+    }
+
+    private func choose(_ label: String, question: Question, index: Int) {
+        if question.multiSelect {
+            var set = ui.selections[index] ?? []
+            if set.contains(label) { set.remove(label) } else { set.insert(label) }
+            ui.selections[index] = set
+        } else {
+            ui.selections[index] = [label]
+            record(label, question: question, index: index)
+        }
+    }
+
+    private func record(_ answer: String, question: Question, index: Int) {
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ui.answers[question.question] = trimmed
+        if index + 1 < card.questions.count {
+            ui.page = index + 1
+        } else {
+            actions.answer(item.id, ui.answers)
+        }
+    }
+}
+
+struct OptionRow: View {
+    let option: QuestionOption
+    let multi: Bool
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: multi ? (selected ? "checkmark.square.fill" : "square") : (selected ? "largecircle.fill.circle" : "circle"))
+                    .font(.system(size: 14))
+                    .foregroundStyle(selected ? Color.white : Color.white.opacity(0.45))
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(TextTools.display(option.label, maxChars: 80, maxLines: 2))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                    if let d = option.description, !d.isEmpty {
+                        Text(TextTools.display(d, maxChars: 140, maxLines: 2))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.white.opacity(selected ? 0.2 : (hover ? 0.12 : 0.07))))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .animation(.easeOut(duration: 0.12), value: hover)
+    }
+}
+
+struct CustomAnswerField: View {
+    let ui: CardUIState
+    let index: Int
+    let submit: (String) -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if ui.customActive[index] ?? false {
+            HStack(spacing: 8) {
+                TextField("Eigene Antwort …", text: Binding(
+                    get: { ui.customText[index] ?? "" },
+                    set: { ui.customText[index] = $0 }))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white)
+                    .focused($focused)
+                    .onSubmit { submit(ui.customText[index] ?? "") }
+                let empty = (ui.customText[index] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                Button { submit(ui.customText[index] ?? "") } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 20))
+                        .foregroundStyle(empty ? Color.white.opacity(0.25) : Color.white)
+                }
+                .buttonStyle(.plain)
+                .disabled(empty)
+            }
+            .padding(.leading, 11).padding(.trailing, 6).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.1)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+            .onAppear { focused = true }
+        } else {
+            Button {
+                ui.customActive[index] = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.and.pencil").font(.system(size: 12))
+                    Text("Eigene Antwort …").font(.system(size: 12.5))
+                }
+                .foregroundStyle(.white.opacity(0.6))
+                .padding(.horizontal, 11).padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+// MARK: - Fertig
+
+struct FinishedView: View {
+    let card: FinishedCard
+    let modConnected: Bool
+    let ui: CardUIState
+    let actions: CardActions
+    let ns: Namespace.ID
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Circle().fill(StatusTone.done.color).frame(width: 7, height: 7)
+                    .matchedGeometryEffect(id: "status-dot", in: ns)
+                Text("Fertig")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(StatusTone.done.color)
+                Text(card.projectName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .matchedGeometryEffect(id: "project", in: ns)
+                Spacer()
+                Button { actions.dismissFinished() } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                .help("Schließen")
+            }
+            Text(card.summary)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(4)
+                .fixedSize(horizontal: false, vertical: true)
+            if modConnected {
+                HStack(spacing: 8) {
+                    TextField("Antwort an Claude …", text: Binding(get: { ui.replyText }, set: { ui.replyText = $0 }))
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .focused($focused)
+                        .onSubmit(send)
+                        .onChange(of: focused) { _, f in ui.isEditing = f }
+                    let empty = ui.replyText.trimmingCharacters(in: .whitespaces).isEmpty
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 20))
+                            .foregroundStyle(empty ? Color.white.opacity(0.25) : Color.white)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(empty)
+                }
+                .padding(.leading, 11).padding(.trailing, 6).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.1)))
+            } else {
+                Text("Antworten aus der Karte: Mod „claude-karte-send“ installieren.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+        }
+    }
+
+    private func send() {
+        let text = ui.replyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        actions.reply(card.sessionID, text)
+        ui.replyText = ""
+    }
+}
