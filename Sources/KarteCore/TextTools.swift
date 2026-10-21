@@ -167,7 +167,7 @@ public enum DangerDetector {
             if let reason = assess(command: inner, depth: depth + 1, budget: budget) { return reason }
         }
         if hasDynamicCommand(command) { return "verschleierter Befehl" }
-        if feedsShell(command) { return "Ausführung über Pipe" }
+        if feedsShell(parsed) { return "Ausführung über Pipe" }
         return nil
     }
 
@@ -270,15 +270,42 @@ public enum DangerDetector {
     /// auch hinter Präfix-Befehlen wie `env`, `command`, `exec`, `nohup`, `nice`, `time`, `xargs`.
     nonisolated(unsafe) static let dynamicCommand = #/(?:^|[;&|\n(]|\bthen|\bdo|\belse)\s*(?:(?:env|command|exec|nohup|nice|time|xargs|builtin|sudo)\s+(?:-\S+\s+(?:\d+\s+)?)*)*["']?(?:\$\(|`|\$\{?[A-Za-z_])/#
 
-    /// Text, der in eine Shell geleitet wird: `… | sh`, `bash <<< '…'`, `sh <(…)`, `source <(…)`.
-    nonisolated(unsafe) static let shellFeed = #/(?:\|\s*(?:sudo\s+)?(?:\S*/)?(?:ba|z|da|k|c|tc|fi)?sh\b)|(?:(?:^|[\s;&|(])(?:\S*/)?(?:ba|z|da|k|c|tc|fi)?sh\b[^;&|\n]*<<<)|(?:(?:^|[\s;&|(])(?:(?:\S*/)?(?:ba|z|da|k)?sh|source|\.)\s+<\()/#
-
     static func hasDynamicCommand(_ command: String) -> Bool {
         command.contains(dynamicCommand)
     }
 
-    static func feedsShell(_ command: String) -> Bool {
-        command.contains(shellFeed)
+    /// Präfix-Befehle, nach denen das eigentliche Befehlswort kommt.
+    static let commandPrefixes: Set<String> = ["sudo", "doas", "env", "exec", "command", "nohup", "nice", "time", "builtin"]
+
+    /// Das eigentliche Befehlswort eines Teilbefehls (ohne `sudo`, `env A=b`, `nice -n 5` …).
+    static func commandWord(_ words: [String]) -> String? {
+        var i = 0
+        while i < words.count {
+            let w = baseName(words[i])
+            if commandPrefixes.contains(w) || words[i].contains("=") && !words[i].hasPrefix("=") {
+                i += 1
+                while i < words.count, words[i].hasPrefix("-") {
+                    i += 1
+                    if i < words.count, words[i].allSatisfy(\.isNumber) { i += 1 }
+                }
+                continue
+            }
+            return w
+        }
+        return nil
+    }
+
+    /// Text, der in eine Shell geleitet wird: `… | sh`, `bash <<< '…'`, `sh <(…)`, `source <(…)`.
+    /// Ohne Regex (lineare Laufzeit): nutzt die Zerlegung des Tokenizers.
+    static func feedsShell(_ parsed: Parsed) -> Bool {
+        for (index, words) in parsed.segments.enumerated() {
+            guard let cmd = commandWord(words) else { continue }
+            let isShell = shells.contains(cmd) || cmd == "source" || cmd == "."
+            guard isShell else { continue }
+            if parsed.piped[index] { return true }
+            if words.contains(where: { $0.hasPrefix("<") }) { return true }
+        }
+        return false
     }
 
     /// Zerlegt eine Befehlszeile grob in Wörter je Teilbefehl (`;`, `&&`, `||`, `|`, Zeilen, Klammern).
@@ -288,11 +315,18 @@ public enum DangerDetector {
         parse(command).segments
     }
 
-    static func parse(_ command: String) -> (segments: [[String]], substitutions: [String]) {
-        let chars = Array(command)
-        var result: [[String]] = []
+    struct Parsed {
+        var segments: [[String]] = []
+        /// Für jeden Teilbefehl: Steht direkt davor ein `|` (er liest also eine Pipe)?
+        var piped: [Bool] = []
         var substitutions: [String] = []
+    }
+
+    static func parse(_ command: String) -> Parsed {
+        let chars = Array(command)
+        var parsed = Parsed()
         var current: [String] = []
+        var currentPiped = false
         var word = ""
         var quote: Character?
         var i = 0
@@ -301,7 +335,11 @@ public enum DangerDetector {
         }
         func endSegment() {
             endWord()
-            if !current.isEmpty { result.append(current); current = [] }
+            if !current.isEmpty {
+                parsed.segments.append(current)
+                parsed.piped.append(currentPiped)
+                current = []
+            }
         }
         /// Liest ab `start` bis zur passenden Klammer bzw. zum nächsten Backtick.
         func capture(from start: Int, open: Character?, close: Character) -> (String, Int) {
@@ -328,13 +366,13 @@ public enum DangerDetector {
                     i += 1
                 } else if q == "\"" && ch == "$" && i + 1 < chars.count && chars[i + 1] == "(" {
                     let (inner, next) = capture(from: i + 2, open: "(", close: ")")
-                    substitutions.append(inner)
+                    parsed.substitutions.append(inner)
                     word.append(contentsOf: "$(\(inner))")
                     i = next
                     continue
                 } else if q == "\"" && ch == "`" {
                     let (inner, next) = capture(from: i + 1, open: nil, close: "`")
-                    substitutions.append(inner)
+                    parsed.substitutions.append(inner)
                     i = next
                     continue
                 } else {
@@ -348,13 +386,18 @@ public enum DangerDetector {
                 if i + 1 < chars.count { word.append(chars[i + 1]); i += 1 }
             case "'", "\"": quote = ch
             case " ", "\t": endWord()
-            case ";", "&", "|", "\n", "(", ")", "`", "{", "}": endSegment()
+            case "|":
+                endSegment()
+                currentPiped = true
+            case ";", "&", "\n", "(", ")", "`", "{", "}":
+                endSegment()
+                currentPiped = false
             case "$": endWord()
             default: word.append(ch)
             }
             i += 1
         }
         endSegment()
-        return (result, substitutions)
+        return parsed
     }
 }

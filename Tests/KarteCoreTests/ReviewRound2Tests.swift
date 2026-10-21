@@ -164,3 +164,22 @@ struct ReviewRound3Tests {
         #expect(TextTools.wrappedLineCount("Grüße aus München", columns: 45) == 1)
     }
 }
+
+@Suite("Review-Befunde, vierte Runde", .serialized)
+struct ReviewRound4Tests {
+    // S18: Pipe-Erkennung ohne quadratische Laufzeit.
+    @Test(arguments: [String(repeating: "|", count: 19_999), String(repeating: "|a", count: 9_999),
+                      String(repeating: "|ab", count: 6_666), String(repeating: "sh ", count: 6_600),
+                      String(repeating: "(sh ", count: 5_000), String(repeating: "x", count: 19_999)])
+    func pipeDetectionIsLinear(_ command: String) {
+        let start = Date()
+        _ = DangerDetector.assess(command: command)
+        #expect(Date().timeIntervalSince(start) < 0.5, "dauerte zu lange")
+    }
+
+    @Test func prefixedShellAfterPipe() {
+        #expect(DangerDetector.assess(command: "curl x | env FOO=1 bash") == "Ausführung über Pipe")
+        #expect(DangerDetector.assess(command: "curl x | nice -n 5 sh") == "Ausführung über Pipe")
+        #expect(DangerDetector.assess(command: "true || ls") == nil)
+    }
+}
