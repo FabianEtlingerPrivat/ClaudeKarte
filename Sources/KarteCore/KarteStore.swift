@@ -51,6 +51,8 @@ public struct PermissionCard: Sendable, Equatable {
     /// Ab hier wird der Hauptinhalt in einem Rollfeld gezeigt (und Erlauben verlangt Gedrückthalten).
     public static let visibleLines = 8
     public static let visibleChars = 500
+    /// Vorsichtige Schätzung, wie viele Zeichen in eine Zeile der Karte passen (Monospace).
+    public static let columnsPerLine = 45
 
     public var toolName: String
     /// Kurzer Titel, z. B. „Befehl ausführen".
@@ -70,12 +72,14 @@ public struct PermissionCard: Sendable, Equatable {
     /// Parameter, die die Entscheidung tragen, sind nur gekürzt sichtbar.
     public var previewIsDecisive: Bool
     public var previewHiddenCharacters: Int
+    /// Ausschnitt passt (umbrochen) nicht auf die Karte und wird gerollt.
+    public var previewIsLong: Bool
     /// Grund, falls der Befehl oder das Ziel gefährlich ist.
     public var danger: String?
 
     public init(toolName: String, title: String, summary: String, hiddenCharacters: Int = 0, isLong: Bool = false,
                 detail: String? = nil, preview: String? = nil, previewInfo: String? = nil, previewIsDecisive: Bool = false,
-                previewHiddenCharacters: Int = 0, danger: String? = nil) {
+                previewHiddenCharacters: Int = 0, previewIsLong: Bool = false, danger: String? = nil) {
         self.toolName = toolName
         self.title = title
         self.summary = summary
@@ -86,12 +90,13 @@ public struct PermissionCard: Sendable, Equatable {
         self.previewInfo = previewInfo
         self.previewIsDecisive = previewIsDecisive
         self.previewHiddenCharacters = previewHiddenCharacters
+        self.previewIsLong = previewIsLong
         self.danger = danger
     }
 
     /// Erlauben nur per Gedrückthalten: bei Gefahr oder wenn nicht alles auf einen Blick sichtbar ist.
     public var requiresHold: Bool {
-        danger != nil || isLong || hiddenCharacters > 0 || (previewIsDecisive && previewHiddenCharacters > 0)
+        danger != nil || isLong || hiddenCharacters > 0 || (previewIsDecisive && (previewHiddenCharacters > 0 || previewIsLong))
     }
 
     public static func make(toolName: String, toolInput: JSONValue?, cwd: String? = nil) -> PermissionCard {
@@ -146,14 +151,18 @@ public struct PermissionCard: Sendable, Equatable {
         }
         if summary.isEmpty { summary = toolName }
         let main = TextTools.clip(summary, maxChars: 4000, maxLines: 200, showRuns: true)
-        let isLong = main.lineCount > visibleLines || main.text.count > visibleChars
+        // Nach umbrochenen Bildschirmzeilen messen, nicht nur nach Zeilenumbrüchen.
+        let isLong = TextTools.wrappedLineCount(main.text, columns: columnsPerLine) > visibleLines
+            || main.text.count > visibleChars
         var preview: String?
         var previewInfo: String?
         var previewHidden = 0
+        var previewLong = false
         if let content, !content.isEmpty {
             let p = TextTools.clip(content, maxChars: 600, maxLines: 8, showRuns: true)
             preview = p.text
             previewHidden = p.hiddenCharacters
+            previewLong = TextTools.wrappedLineCount(p.text, columns: columnsPerLine) > visibleLines
             let lines = content.split(separator: "\n", omittingEmptySubsequences: false).count
             previewInfo = "\(lines) Zeile\(lines == 1 ? "" : "n"), \(content.count) Zeichen"
         }
@@ -168,6 +177,7 @@ public struct PermissionCard: Sendable, Equatable {
             previewInfo: previewInfo,
             previewIsDecisive: decisive,
             previewHiddenCharacters: previewHidden,
+            previewIsLong: previewLong,
             danger: DangerDetector.assess(toolName: toolName, toolInput: input, cwd: cwd)
         )
     }

@@ -1,10 +1,35 @@
 import Foundation
 
 public enum TextTools {
-    /// Unsichtbare Füll- und Nullbreitenzeichen, mit denen sich Text verstecken lässt.
+    /// Unsichtbare Füll-, Nullbreiten- und Richtungszeichen, mit denen sich Text verstecken lässt.
     static let invisibleScalars: Set<UInt32> = [
-        0x00AD, 0x115F, 0x1160, 0x180E, 0x200B, 0x200C, 0x200D, 0x2060, 0x2800, 0x3164, 0xFEFF, 0xFFA0,
+        0x00AD, 0x034F, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180E, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F,
+        0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x2800, 0x3164, 0xFEFF, 0xFFA0,
     ]
+    static let invisibleRanges: [ClosedRange<UInt32>] = [
+        0x202A...0x202E, 0x2066...0x2069, 0xFE00...0xFE0F, 0xE0000...0xE007F, 0xE0100...0xE01EF,
+    ]
+
+    static func isInvisible(_ scalar: Unicode.Scalar) -> Bool {
+        invisibleScalars.contains(scalar.value) || invisibleRanges.contains { $0.contains(scalar.value) }
+    }
+
+    /// Ungefähre Breite in Spalten (breite ostasiatische Zeichen und Emoji zählen doppelt).
+    static func columns(_ scalar: Unicode.Scalar) -> Int {
+        let v = scalar.value
+        let wide: [ClosedRange<UInt32>] = [0x1100...0x115F, 0x2E80...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF,
+                                           0xFE30...0xFE4F, 0xFF00...0xFF60, 0xFFE0...0xFFE6, 0x1F300...0x1FAFF,
+                                           0x20000...0x3FFFD]
+        return wide.contains { $0.contains(v) } ? 2 : 1
+    }
+
+    /// Geschätzte Zahl der Bildschirmzeilen bei `columns` Zeichen pro Zeile (mit Umbruch).
+    public static func wrappedLineCount(_ text: String, columns perLine: Int) -> Int {
+        text.components(separatedBy: "\n").reduce(0) { total, line in
+            let width = line.unicodeScalars.reduce(0) { $0 + columns($1) }
+            return total + max(1, (width + perLine - 1) / perLine)
+        }
+    }
     /// Zeichen, die wie ein Zeilenumbruch wirken.
     static let lineBreakScalars: Set<UInt32> = [0x000A, 0x000B, 0x000C, 0x000D, 0x0085, 0x2028, 0x2029]
 
@@ -22,8 +47,7 @@ public enum TextTools {
                 out.append("\n")
             } else if scalar == "\t" {
                 out.append(" ")
-            } else if CharacterSet.controlCharacters.contains(scalar) || (0x202A...0x202E).contains(scalar.value)
-                        || (0x2066...0x2069).contains(scalar.value) || invisibleScalars.contains(scalar.value) {
+            } else if CharacterSet.controlCharacters.contains(scalar) || isInvisible(scalar) {
                 out.append("\u{FFFD}")
             } else {
                 out.append(scalar)
@@ -31,7 +55,8 @@ public enum TextTools {
         }
         var result = String(out)
         if showRuns {
-            result = result.replacing(/[ ]{3,}/) { " ␣×\($0.output.count) " }
+            // Alle Leerzeichen-Arten (U+0020, U+00A0, U+2000–200A, U+3000 …).
+            result = result.replacing(/[\p{Zs}]{3,}/) { " ␣×\($0.output.count) " }
             result = result.replacing(/\n{3,}/) { "\n⏎×\($0.output.count)\n" }
         }
         return result
@@ -98,8 +123,21 @@ public enum DangerDetector {
         }
     }
 
+    /// Höchste Verschachtelung (eval, sh -c, $(…)), danach gilt ein Befehl als verschleiert.
+    static let maxDepth = 4
+
     public static func assess(command: String) -> String? {
-        if let reason = assessSegments(segments(of: unwrapSubstitutingQuotes(command))) { return reason }
+        assess(command: command, depth: 0)
+    }
+
+    static func assess(command: String, depth: Int) -> String? {
+        guard depth <= maxDepth else { return "verschleierter Befehl" }
+        let parsed = parse(command)
+        if let reason = assessSegments(parsed.segments, depth: depth) { return reason }
+        // Befehlsersetzungen in doppelten Anführungszeichen laufen trotzdem.
+        for inner in parsed.substitutions {
+            if let reason = assess(command: inner, depth: depth + 1) { return reason }
+        }
         if hasDynamicCommand(command) { return "verschleierter Befehl" }
         return nil
     }
@@ -107,19 +145,25 @@ public enum DangerDetector {
     /// Dateiziele, über die sich Code einschleusen lässt oder die außerhalb des Projekts liegen.
     public static func assessPath(_ path: String?, cwd: String?) -> String? {
         guard let path, !path.isEmpty else { return nil }
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
         let base = cwd.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        let resolved = URL(fileURLWithPath: path, relativeTo: base).standardizedFileURL.path
-        let components = resolved.split(separator: "/").map(String.init)
+        let target = URL(fileURLWithPath: path, relativeTo: base).standardizedFileURL
+        // Symlinks in bestehenden Ordnern auflösen (z. B. ein Link im Projekt, der nach außen zeigt).
+        let resolved = target.deletingLastPathComponent().resolvingSymlinksInPath()
+            .appendingPathComponent(target.lastPathComponent).path
+        // APFS unterscheidet Groß-/Kleinschreibung meist nicht: `.GIT` ist `.git`.
+        let lower = resolved.lowercased()
+        let components = lower.split(separator: "/").map(String.init)
+        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path.lowercased()
         if components.contains(".git") { return "Git-Ordner" }
-        if resolved.hasPrefix(home + "/.claude/") || components.contains(".claude") { return "Claude-Einstellungen" }
+        if lower.hasPrefix(home + "/.claude/") || components.contains(".claude") { return "Claude-Einstellungen" }
         if let cwd {
-            let root = URL(fileURLWithPath: cwd, isDirectory: true).standardizedFileURL.path
-            if resolved != root && !resolved.hasPrefix(root.hasSuffix("/") ? root : root + "/") {
+            let root = URL(fileURLWithPath: cwd, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath().path.lowercased()
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            if lower != root && !lower.hasPrefix(prefix) {
                 return "außerhalb des Projekts"
             }
-            let inside = resolved.dropFirst(root.count).split(separator: "/")
-            if inside.contains(where: { [".vscode", ".husky", ".github", ".env"].contains(String($0)) || $0.hasPrefix(".env") }) {
+            let inside = lower.dropFirst(root.count).split(separator: "/").map(String.init)
+            if inside.contains(where: { [".vscode", ".husky", ".github", ".githooks"].contains($0) || $0.hasPrefix(".env") }) {
                 return "Projekt-Konfiguration"
             }
         } else if components.contains(where: { $0.hasPrefix(".") }) {
@@ -128,7 +172,7 @@ public enum DangerDetector {
         return nil
     }
 
-    static func assessSegments(_ parts: [[String]]) -> String? {
+    static func assessSegments(_ parts: [[String]], depth: Int) -> String? {
         for words in parts where !words.isEmpty {
             let names = words.map(baseName)
             if names.contains("sudo") || names.contains("doas") { return "sudo" }
@@ -147,27 +191,24 @@ public enum DangerDetector {
                 if sub == "push", args.contains(where: isForcePushArg) { return "git push --force" }
                 if sub == "reset", args.contains("--hard") { return "git reset --hard" }
             }
-            // Befehle in Befehlen: eval '…', bash -lc '…'
-            for (i, w) in names.enumerated() {
-                if w == "eval", i + 1 < words.count,
-                   let r = assessSegments(segments(of: unwrapSubstitutingQuotes(words[(i + 1)...].joined(separator: " ")))) {
-                    return r
-                }
-                if shells.contains(w) {
-                    var j = i + 1
-                    while j < words.count, words[j].hasPrefix("-") {
-                        if words[j].dropFirst().contains("c"), j + 1 < words.count,
-                           let r = assess(command: words[j + 1]) {
-                            return r
-                        }
-                        j += 1
+            // Befehle in Befehlen: nur das erste eval bzw. sh -c je Teilbefehl (es umfasst den Rest),
+            // mit begrenzter Tiefe – sonst wächst die Laufzeit exponentiell.
+            if let i = names.firstIndex(of: "eval"), i + 1 < words.count {
+                if let r = assess(command: words[(i + 1)...].joined(separator: " "), depth: depth + 1) { return r }
+            }
+            if let i = names.firstIndex(where: { shells.contains($0) }) {
+                var j = i + 1
+                while j < words.count, words[j].hasPrefix("-") {
+                    if words[j].dropFirst().contains("c"), j + 1 < words.count {
+                        if let r = assess(command: words[j + 1], depth: depth + 1) { return r }
+                        break
                     }
+                    j += 1
                 }
             }
         }
         return nil
     }
-
     static func baseName(_ word: String) -> String {
         word.split(separator: "/").last.map(String.init) ?? word
     }
@@ -193,28 +234,27 @@ public enum DangerDetector {
         return false
     }
 
-    /// Ein Befehlswort, das erst zur Laufzeit entsteht (`$(…)`, Backticks, `$VAR`), ist nicht auswertbar.
+    /// Ein Befehlswort, das erst zur Laufzeit entsteht (`$(…)`, Backticks, `$VAR`), ist nicht auswertbar –
+    /// auch hinter Präfix-Befehlen wie `env`, `command`, `exec`, `nohup`, `nice`, `time`, `xargs`.
     static func hasDynamicCommand(_ command: String) -> Bool {
-        command.contains(/(?:^|[;&|\n(]|then|do|else)\s*(?:\$\(|`|\$\{?[A-Za-z_])/)
-    }
-
-    /// In doppelten Anführungszeichen laufen `$(…)` und Backticks trotzdem: solche
-    /// Abschnitte werden für die Prüfung ausgepackt.
-    static func unwrapSubstitutingQuotes(_ command: String) -> String {
-        command.replacing(/"([^"]*)"/) { m in
-            let inner = String(m.output.1)
-            return inner.contains("$(") || inner.contains("`") ? " \(inner) " : String(m.output.0)
-        }
+        command.contains(/(?:^|[;&|\n(]|\bthen|\bdo|\belse)\s*(?:(?:env|command|exec|nohup|nice|time|xargs|builtin|sudo)\s+(?:-\S+\s+(?:\d+\s+)?)*)*["']?(?:\$\(|`|\$\{?[A-Za-z_])/)
     }
 
     /// Zerlegt eine Befehlszeile grob in Wörter je Teilbefehl (`;`, `&&`, `||`, `|`, Zeilen, Klammern).
     /// Backslashes außerhalb einfacher Anführungszeichen werden entfernt (`\rm` = `rm`).
+    /// `$(…)` und Backticks innerhalb doppelter Anführungszeichen werden als eigene Befehle gesammelt.
     static func segments(of command: String) -> [[String]] {
+        parse(command).segments
+    }
+
+    static func parse(_ command: String) -> (segments: [[String]], substitutions: [String]) {
+        let chars = Array(command)
         var result: [[String]] = []
+        var substitutions: [String] = []
         var current: [String] = []
         var word = ""
         var quote: Character?
-        var escaped = false
+        var i = 0
         func endWord() {
             if !word.isEmpty { current.append(word); word = "" }
         }
@@ -222,28 +262,58 @@ public enum DangerDetector {
             endWord()
             if !current.isEmpty { result.append(current); current = [] }
         }
-        for ch in command {
-            if escaped {
-                word.append(ch)
-                escaped = false
-                continue
+        /// Liest ab `start` bis zur passenden Klammer bzw. zum nächsten Backtick.
+        func capture(from start: Int, open: Character?, close: Character) -> (String, Int) {
+            var depth = 1
+            var j = start
+            var inner = ""
+            while j < chars.count {
+                let c = chars[j]
+                if c == "\\", j + 1 < chars.count { inner.append(c); inner.append(chars[j + 1]); j += 2; continue }
+                if let open, c == open { depth += 1 }
+                if c == close { depth -= 1; if depth == 0 { return (inner, j + 1) } }
+                inner.append(c)
+                j += 1
             }
+            return (inner, j)
+        }
+        while i < chars.count {
+            let ch = chars[i]
             if let q = quote {
-                if ch == q { quote = nil }
-                else if ch == "\\" && q == "\"" { escaped = true }
-                else { word.append(ch) }
+                if ch == q {
+                    quote = nil
+                } else if q == "\"" && ch == "\\" && i + 1 < chars.count {
+                    word.append(chars[i + 1])
+                    i += 1
+                } else if q == "\"" && ch == "$" && i + 1 < chars.count && chars[i + 1] == "(" {
+                    let (inner, next) = capture(from: i + 2, open: "(", close: ")")
+                    substitutions.append(inner)
+                    word.append(contentsOf: "$(\(inner))")
+                    i = next
+                    continue
+                } else if q == "\"" && ch == "`" {
+                    let (inner, next) = capture(from: i + 1, open: nil, close: "`")
+                    substitutions.append(inner)
+                    i = next
+                    continue
+                } else {
+                    word.append(ch)
+                }
+                i += 1
                 continue
             }
             switch ch {
-            case "\\": escaped = true
+            case "\\":
+                if i + 1 < chars.count { word.append(chars[i + 1]); i += 1 }
             case "'", "\"": quote = ch
             case " ", "\t": endWord()
             case ";", "&", "|", "\n", "(", ")", "`", "{", "}": endSegment()
             case "$": endWord()
             default: word.append(ch)
             }
+            i += 1
         }
         endSegment()
-        return result
+        return (result, substitutions)
     }
 }

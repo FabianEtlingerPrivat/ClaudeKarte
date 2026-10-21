@@ -48,10 +48,10 @@ struct ReviewServerTests {
 
     @Test @MainActor func routerSignsModResponses() async throws {
         let store = KarteStore()
-        let router = HookRouter(store: store)
-        let server = HookServer(config: HookServerConfig(port: 0, token: Self.token), handler: router)
+        let modAuth = ModAuth(token: Self.token)
+        let router = HookRouter(store: store, modAuth: modAuth)
+        let server = HookServer(config: HookServerConfig(port: 0, token: Self.token), handler: router, modAuth: modAuth)
         try server.start()
-        router.modAuth = server.modAuth
         defer { server.stop() }
         let port = server.boundPort
         let nonce = "00112233445566778899aabbccddeeff"

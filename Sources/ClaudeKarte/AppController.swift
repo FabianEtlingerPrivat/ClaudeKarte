@@ -95,11 +95,11 @@ final class AppController: NSObject {
             FileHandle.standardError.write(Data("ClaudeKarte: \(serverError!)\n".utf8))
             return
         }
-        let router = HookRouter(store: store, testAPIEnabled: options.testAPI)
-        let server = HookServer(config: HookServerConfig(port: options.port, token: token), handler: router)
+        let modAuth = ModAuth(token: token)
+        let router = HookRouter(store: store, testAPIEnabled: options.testAPI, modAuth: modAuth)
+        let server = HookServer(config: HookServerConfig(port: options.port, token: token), handler: router, modAuth: modAuth)
         do {
             try server.start()
-            router.modAuth = server.modAuth
             self.server = server
             self.router = router
             print("READY port=\(server.boundPort) testAPI=\(options.testAPI)")

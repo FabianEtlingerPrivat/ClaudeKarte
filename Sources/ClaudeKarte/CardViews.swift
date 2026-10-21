@@ -358,11 +358,18 @@ struct PermissionView: View {
             }
             if let preview = card.preview {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(preview)
+                    let previewText = Text(preview)
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    // Nie still abschneiden: lange Ausschnitte im Rollfeld.
+                    if card.previewIsLong {
+                        ScrollView(.vertical) { previewText.fixedSize(horizontal: false, vertical: true) }
+                            .scrollIndicators(.visible)
+                            .frame(height: 120)
+                    } else {
+                        previewText.fixedSize(horizontal: false, vertical: true)
+                    }
                     if let info = card.previewInfo {
                         Text(card.previewHiddenCharacters > 0 ? "\(info) · Ausschnitt" : info)
                             .font(.system(size: 10.5))
@@ -411,7 +418,8 @@ struct PermissionView: View {
                 .scrollIndicators(.visible)
                 .frame(height: 170)
             } else {
-                text.lineLimit(PermissionCard.visibleLines).fixedSize(horizontal: false, vertical: true).padding(10)
+                // Kein lineLimit: passt laut Schätzung ganz hinein und wird nie still gekürzt.
+                text.fixedSize(horizontal: false, vertical: true).padding(10)
             }
         }
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)

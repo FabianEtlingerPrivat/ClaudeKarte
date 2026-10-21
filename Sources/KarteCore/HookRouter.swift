@@ -11,12 +11,13 @@ import Foundation
 public final class HookRouter: HookRequestHandler, @unchecked Sendable {
     private let store: KarteStore
     public let testAPIEnabled: Bool
-    /// Signiert Nachrichten an den Mod (vom Server übernommen).
-    public var modAuth: ModAuth?
+    /// Signiert Nachrichten an den Mod (dieselbe Instanz wie im Server).
+    public let modAuth: ModAuth?
 
-    public init(store: KarteStore, testAPIEnabled: Bool = false) {
+    public init(store: KarteStore, testAPIEnabled: Bool = false, modAuth: ModAuth? = nil) {
         self.store = store
         self.testAPIEnabled = testAPIEnabled
+        self.modAuth = modAuth
     }
 
     public func handle(_ request: HTTPRequest, sink: ResponseSink) {

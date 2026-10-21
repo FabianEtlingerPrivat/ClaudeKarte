@@ -76,6 +76,8 @@ scripts/uninstall.sh            # Vorschau
 scripts/uninstall.sh --apply    # Sicherung, nachfragen, alle ClaudeKarte-Hooks entfernen
 ```
 
+Entfernt werden nur Einträge des Standardports 53210. Hast du die App mit einem anderen Port eingetragen, gib ihn an: `scripts/uninstall.sh --apply --port <n>`.
+
 Danach die App beenden und aus `/Applications` löschen, das Anmeldeobjekt entfernen und bei Bedarf `~/.claudekarte` löschen. Sicherungen der Settings liegen neben der Datei als `settings.json.claudekarte-backup-<Zeit>`.
 
 ## Sicherheit

@@ -116,10 +116,10 @@ public final class HookServer: @unchecked Sendable {
     fileprivate private(set) var guardian: RequestGuard
     public let modAuth: ModAuth
 
-    public init(config: HookServerConfig, handler: HookRequestHandler) {
+    public init(config: HookServerConfig, handler: HookRequestHandler, modAuth: ModAuth? = nil) {
         self.config = config
         self.handler = handler
-        self.modAuth = ModAuth(token: config.token)
+        self.modAuth = modAuth ?? ModAuth(token: config.token)
         self.guardian = RequestGuard(token: config.token, port: config.port, modAuth: modAuth)
     }
 
@@ -188,17 +188,10 @@ public final class HookServer: @unchecked Sendable {
             send(HTTPResponse(status: 503), on: conn)
             return
         }
-        // Zu viele Verbindungen ohne geprüften Kopf: die älteste verdrängen, wenn sie schon eine
-        // Weile hängt. So kommt ein echter Aufruf von Claude Code (Kopf in Millisekunden) immer durch.
+        // Zu viele Verbindungen ohne geprüften Kopf: die älteste verdrängen. Ein echter Aufruf von
+        // Claude Code schickt seinen Kopf im ersten Paket und ist dann sofort angemeldet.
         if unauthenticated.count >= config.maxUnauthenticated, let oldest = unauthenticated.first {
-            if Date().timeIntervalSince(oldest.createdAt) >= 0.25 {
-                oldest.evict()
-            } else {
-                // Flut ganz frischer Verbindungen: diese ablehnen (Claude Code macht dann normal weiter).
-                conn.start(queue: queue)
-                send(HTTPResponse(status: 503), on: conn)
-                return
-            }
+            oldest.evict()
         }
         let id = ObjectIdentifier(conn)
         connections[id] = conn
@@ -269,7 +262,6 @@ fileprivate final class ConnectionSession: @unchecked Sendable {
     private var headTimer: DispatchSourceTimer?
     private var finished = false
     private var counted = true
-    let createdAt = Date()
 
     init(server: HookServer, connection: NWConnection) {
         self.server = server
