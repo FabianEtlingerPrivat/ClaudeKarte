@@ -1,0 +1,22 @@
+{
+  "name": "karte-send",
+  "version": "0.1.0",
+  "description": "Schickt Antworten, die du in der ClaudeKarte (Mac-App unter der Notch) schreibst, in die laufende Claude-Code-Sitzung.",
+  "author": { "name": "Fabian Etlinger" },
+  "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "userConfig": {
+    "port": {
+      "type": "number",
+      "title": "Port von ClaudeKarte",
+      "description": "Port des lokalen Servers der App (Standard 53210).",
+      "default": 53210
+    },
+    "token": {
+      "type": "string",
+      "title": "Token von ClaudeKarte",
+      "description": "Inhalt der Datei ~/.claudekarte/hook-token. Ohne Token bleibt der Mod still.",
+      "sensitive": true
+    }
+  }
+}

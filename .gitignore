@@ -5,4 +5,4 @@ build/
 DerivedData/
 *.xcuserstate
 .DS_Store
-mod/claude-karte-send/.claude-plugin/types/
+mod/karte-send/.claude-plugin/types/
