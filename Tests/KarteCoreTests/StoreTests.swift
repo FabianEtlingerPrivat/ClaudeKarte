@@ -351,3 +351,52 @@ struct TextToolsTests {
         #expect(TextTools.projectName(cwd: nil) == "Claude")
     }
 }
+
+@Suite("Status mehrerer Sitzungen")
+@MainActor
+struct MultiSessionTests {
+    @Test func statusTextsPerPhase() {
+        let store = KarteStore()
+        store.receiveStatus(hook(.sessionStart, session: "a"))
+        #expect(store.sessions["a"]?.statusText == "bereit")
+        store.receiveStatus(hook(.preToolUse, session: "a", tool: "Bash", input: bashLS))
+        #expect(store.sessions["a"]?.statusText == "arbeitet · Bash")
+        store.receiveStatus(hook(.notification, session: "a", message: "Claude is waiting for your input"))
+        #expect(store.sessions["a"]?.statusText == "wartet auf dich")
+        #expect(store.sessions["a"]?.detailText == "Claude is waiting for your input")
+        store.receiveStatus(hook(.stop, session: "a", last: "Erledigt."))
+        #expect(store.sessions["a"]?.statusText == "fertig")
+        #expect(store.sessions["a"]?.detailText == "Erledigt.")
+    }
+
+    @Test func sessionsAreIndependentAndSortedByActivity() {
+        var t = Date(timeIntervalSince1970: 0)
+        let store = KarteStore(now: { t })
+        store.receiveStatus(hook(.sessionStart, session: "a", cwd: "/p/eins"))
+        t += 10
+        store.receiveStatus(hook(.sessionStart, session: "b", cwd: "/p/zwei"))
+        t += 10
+        store.receiveStatus(hook(.userPromptSubmit, session: "a", cwd: "/p/eins"))
+        #expect(store.sortedSessions.map(\.id) == ["a", "b"])
+        #expect(store.sessions["a"]?.phase == .working)
+        #expect(store.sessions["b"]?.phase == .idle)
+        store.receiveStatus(hook(.stop, session: "b", cwd: "/p/zwei", last: "B fertig"))
+        #expect(store.finished?.sessionID == "b")
+        #expect(store.finished?.projectName == "zwei")
+        // Eine neue Eingabe in A lässt die Fertig-Karte von B stehen.
+        store.receiveStatus(hook(.userPromptSubmit, session: "a", cwd: "/p/eins"))
+        #expect(store.finished?.sessionID == "b")
+        // Ein Stop von A ersetzt sie.
+        store.receiveStatus(hook(.stop, session: "a", cwd: "/p/eins", last: "A fertig"))
+        #expect(store.finished?.summary == "A fertig")
+        #expect(store.sessions["b"]?.lastSummary == "B fertig", "letzte Antwort bleibt je Sitzung erhalten")
+    }
+
+    @Test func relativeTime() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        #expect(RelativeTime.text(from: now, now: now) == "gerade eben")
+        #expect(RelativeTime.text(from: now - 120, now: now) == "vor 2 min")
+        #expect(RelativeTime.text(from: now - 7200, now: now) == "vor 2 h")
+        #expect(RelativeTime.text(from: now - 200_000, now: now) == "vor 2 d")
+    }
+}

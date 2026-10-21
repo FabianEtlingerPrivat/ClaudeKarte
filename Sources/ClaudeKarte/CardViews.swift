@@ -6,13 +6,22 @@ import SwiftUI
 enum CardDisplay: Equatable {
     case pending(PendingItem, index: Int, total: Int)
     case finished(FinishedCard, modConnected: Bool)
+    case overview([SessionInfo], now: Date)
 
     var key: String {
         switch self {
         case .pending(let item, _, _): "p-\(item.id)"
         case .finished(let card, _): "f-\(card.id)"
+        case .overview: "overview"
         }
     }
+}
+
+/// Ob die Sitzungs-Übersicht gezeigt werden soll (aus dem Menü).
+@MainActor
+@Observable
+final class PresentationState {
+    var showOverview = false
 }
 
 /// Kurzlebiger Zustand der Bedienung (Auswahl, eigener Text). Wird je Karte zurückgesetzt.
@@ -51,6 +60,7 @@ struct CardActions {
     var answer: (UUID, [String: String]) -> Void
     var dismissFinished: () -> Void
     var reply: (String, String) -> Void
+    var closeOverview: () -> Void
 }
 
 /// Geometrie, die die Ansicht braucht.
@@ -153,6 +163,8 @@ struct CardContent: View {
             }
         case .finished(let card, let modConnected):
             FinishedView(card: card, modConnected: modConnected, ui: ui, actions: actions, ns: ns)
+        case .overview(let sessions, let now):
+            OverviewView(sessions: sessions, now: now, actions: actions)
         }
     }
 }
@@ -588,5 +600,84 @@ struct FinishedView: View {
         guard !text.isEmpty else { return }
         actions.reply(card.sessionID, text)
         ui.replyText = ""
+    }
+}
+
+// MARK: - Übersicht
+
+extension SessionPhase {
+    var tone: StatusTone {
+        switch self {
+        case .waiting: .waiting
+        case .done: .done
+        case .working, .idle: .working
+        }
+    }
+}
+
+struct OverviewView: View {
+    let sessions: [SessionInfo]
+    let now: Date
+    let actions: CardActions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Text("Sitzungen")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                Text("\(sessions.count)")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
+                Spacer()
+                Button { actions.closeOverview() } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+            }
+            if sessions.isEmpty {
+                Text("Keine laufenden Claude-Code-Sitzungen.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            ForEach(sessions.prefix(5)) { s in
+                HStack(alignment: .top, spacing: 9) {
+                    Circle().fill(s.phase.tone.color).frame(width: 8, height: 8).padding(.top, 5)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(s.projectName)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(s.statusText)
+                                .font(.system(size: 12))
+                                .foregroundStyle(s.phase.tone.color)
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            Text(RelativeTime.text(from: s.lastActivity, now: now))
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.4))
+                        }
+                        if let detail = s.detailText, !detail.isEmpty {
+                            Text(detail)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.07)))
+            }
+            if sessions.count > 5 {
+                Text("+ \(sessions.count - 5) weitere")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+            }
+        }
     }
 }

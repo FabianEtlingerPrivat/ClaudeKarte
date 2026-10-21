@@ -42,6 +42,7 @@ final class AppController: NSObject {
     let store = KarteStore()
     let ui = CardUIState()
     let geometryModel = CardGeometry()
+    let presentation = PresentationState()
     private var server: HookServer?
     private var router: HookRouter?
     private(set) var serverError: String?
@@ -112,6 +113,9 @@ final class AppController: NSObject {
             let connected = store.isModConnected(sessionID: f.sessionID) || demoSessions.contains(f.sessionID)
             return .finished(f, modConnected: connected)
         }
+        if presentation.showOverview {
+            return .overview(store.sortedSessions, now: Date())
+        }
         return nil
     }
 
@@ -122,7 +126,8 @@ final class AppController: NSObject {
             terminal: { [weak self] in self?.store.passThrough($0) },
             answer: { [weak self] id, answers in self?.store.answer(id, answers: answers) },
             dismissFinished: { [weak self] in self?.store.dismissFinished() },
-            reply: { [weak self] sid, text in self?.sendReply(sessionID: sid, text: text) }
+            reply: { [weak self] sid, text in self?.sendReply(sessionID: sid, text: text) },
+            closeOverview: { [weak self] in self?.presentation.showOverview = false }
         )
         let root = CardRootView(display: { [weak self] in self?.currentDisplay }, ui: ui, geometry: geometryModel, actions: actions)
         let host = FirstClickHostingView(rootView: root)
@@ -154,6 +159,7 @@ final class AppController: NSObject {
         withObservationTracking {
             _ = currentDisplay
             _ = store.sessions
+            _ = presentation.showOverview
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -180,19 +186,27 @@ final class AppController: NSObject {
         rebuildMenu()
     }
 
+    /// „Fertig"-Karte und Übersicht blenden sich nach einer Weile selbst aus,
+    /// außer die Maus ist darauf oder es wird getippt.
     private func scheduleFinishedTimeout(_ display: CardDisplay?) {
         finishedTimer?.cancel()
         finishedTimer = nil
-        guard case .finished(let card, _) = display, options.screenshotsDir == nil else { return }
+        guard options.screenshotsDir == nil, let display else { return }
+        let key = display.key
+        let limit: TimeInterval
+        switch display {
+        case .finished: limit = 12
+        case .overview: limit = 8
+        case .pending: return
+        }
         let start = Date()
         finishedTimer = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, self.store.finished?.id == card.id else { return }
-                // Stehen lassen, solange die Maus darauf ist oder getippt wird.
+                guard let self, self.currentDisplay?.key == key else { return }
                 if self.ui.isHovering || self.ui.isEditing || !self.ui.replyText.isEmpty { continue }
-                if Date().timeIntervalSince(start) > 12 {
-                    self.store.dismissFinished()
+                if Date().timeIntervalSince(start) > limit {
+                    if case .finished = display { self.store.dismissFinished() } else { self.presentation.showOverview = false }
                     return
                 }
             }
@@ -241,7 +255,7 @@ final class AppController: NSObject {
             menu.addItem(none)
         } else {
             for s in sessions.prefix(8) {
-                let item = NSMenuItem(title: "\(s.projectName) – \(Self.phaseText(s))", action: nil, keyEquivalent: "")
+                let item = NSMenuItem(title: "\(s.projectName) – \(s.statusText)", action: nil, keyEquivalent: "")
                 item.isEnabled = false
                 menu.addItem(item)
             }
@@ -251,6 +265,9 @@ final class AppController: NSObject {
             pending.isEnabled = false
             menu.addItem(pending)
         }
+        let overview = NSMenuItem(title: "Sitzungen unter der Notch zeigen", action: #selector(showOverviewAction), keyEquivalent: "")
+        overview.target = self
+        menu.addItem(overview)
         menu.addItem(.separator())
 
         let demo = NSMenu()
@@ -272,15 +289,6 @@ final class AppController: NSObject {
         statusItem?.menu = menu
     }
 
-    static func phaseText(_ s: SessionInfo) -> String {
-        switch s.phase {
-        case .idle: "bereit"
-        case .working: s.currentTool.map { "arbeitet (\($0))" } ?? "arbeitet"
-        case .waiting: "wartet auf dich"
-        case .done: "fertig"
-        }
-    }
-
     // MARK: - Demo
 
     static let demoEntries: [(String, String)] = [
@@ -290,11 +298,16 @@ final class AppController: NSObject {
         ("gefahr", "Demo Gefahr-Befehl"),
         ("fertig", "Demo Fertig"),
         ("warteschlange", "Demo Warteschlange (3 offen)"),
+        ("sitzungen", "Demo mehrere Sitzungen"),
     ]
 
     @objc private func demoAction(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         showDemo(key)
+    }
+
+    @objc private func showOverviewAction() {
+        presentation.showOverview = true
     }
 
     @objc private func clearDemoAction() {
@@ -310,6 +323,7 @@ final class AppController: NSObject {
             store.receiveStatus(HookInput(sessionID: sid, event: .sessionEnd))
         }
         demoSessions.removeAll()
+        presentation.showOverview = false
     }
 
     func showDemo(_ key: String) {
@@ -347,6 +361,26 @@ final class AppController: NSObject {
                 json: #"{"file_path":"/Users/fabianetlinger/Projekte/claude-karte/README.md","content":"ClaudeKarte"}"#), sink: discard)
             store.receivePermission(input(.permissionRequest, tool: "Bash", json: #"{"command":"git status"}"#), sink: discard)
             store.receiveQuestion(input(.preToolUse, tool: "AskUserQuestion", json: Self.demoQuestion), sink: discard)
+        case "sitzungen":
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let demos: [(String, String)] = [
+                ("demo-s-a", "\(home)/Projekte/claude-karte"),
+                ("demo-s-b", "\(home)/Projekte/website"),
+                ("demo-s-c", "\(home)/Projekte/notizen-sync"),
+            ]
+            for (id, _) in demos { demoSessions.insert(id) }
+            func ev(_ id: String, _ dir: String, _ event: HookEvent, _ change: (inout HookInput) -> Void = { _ in }) -> HookInput {
+                var h = HookInput(sessionID: id, event: event, cwd: dir)
+                change(&h)
+                return h
+            }
+            let (a, b, c) = (demos[0], demos[1], demos[2])
+            store.receiveStatus(ev(c.0, c.1, .stop) { $0.lastAssistantMessage = "Sync-Skript läuft jetzt stündlich; 3 Konflikte wurden aufgelöst." })
+            store.dismissFinished()
+            store.receiveStatus(ev(b.0, b.1, .notification) { $0.message = "Claude is waiting for your input" })
+            store.receiveStatus(ev(a.0, a.1, .userPromptSubmit))
+            store.receiveStatus(ev(a.0, a.1, .preToolUse) { $0.toolName = "Bash"; $0.toolInput = .object(["command": .string("swift test")]) })
+            presentation.showOverview = true
         default:
             break
         }

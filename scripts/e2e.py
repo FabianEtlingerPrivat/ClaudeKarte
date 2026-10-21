@@ -11,8 +11,9 @@ Geprüft wird:
   2. Ablehnen  -> Befehl läuft nicht
   3. AskUserQuestion -> Claude bekommt genau die gewählte Option
   4. AskUserQuestion mit eigenem Text -> Claude bekommt genau diesen Text
-  5. App stürzt mitten in einer Freigabe ab -> kein Hängen, keine Freigabe
-  6. App aus -> gleiches Verhalten wie ganz ohne Hooks (fail-open)
+  5. Mehrfachauswahl, Host neben dem Hook (wie das VS-Code-Panel), zwei Sitzungen gleichzeitig
+  6. App stürzt mitten in einer Freigabe ab -> kein Hängen, keine Freigabe
+  7. App aus -> gleiches Verhalten wie ganz ohne Hooks (fail-open)
 
 Benutzt nur die Standardbibliothek. Aufruf: scripts/e2e.py [--model haiku]
 Nebenwirkung: `claude -p` spricht wie immer mit der Anthropic-API (kostet Kontingent).
@@ -335,6 +336,47 @@ def host_cases(app, settings, model):
           f"Karte erschien und verschwand ohne Klick ({seen.get('resolution')}), Datei={exists}, Dauer {out['elapsed']:.0f}s")
 
 
+def parallel_case(app, settings, model):
+    """Zwei Sitzungen gleichzeitig: beide Karten stehen in der Warteschlange, jede bekommt ihre Antwort."""
+    prompt_tpl = ("Run exactly this shell command with the Bash tool and nothing else: touch {f}\n"
+                  "If the command is denied, do not retry and do not use any other tool; just reply DENIED.")
+    projs = {"a": new_project("proj-par-a"), "b": new_project("proj-par-b")}
+    outs = {}
+
+    def run(key):
+        outs[key] = run_claude(prompt_tpl.format(f=f"par_{key}.txt"), projs[key], settings, model)
+
+    threads = [threading.Thread(target=run, args=(k,)) for k in projs]
+    for t in threads:
+        t.start()
+    max_pending, sessions_seen, decisions = 0, set(), {}
+    deadline = time.time() + 180
+    while time.time() < deadline and any(t.is_alive() for t in threads):
+        try:
+            st = app.get_state()
+        except Exception:
+            time.sleep(0.2)
+            continue
+        pend = [it for it in st.get("pending", []) if it["kind"] == "permission"]
+        max_pending = max(max_pending, len(pend))
+        # Erst antworten, wenn beide Karten gleichzeitig offen sind (oder nach 20 s).
+        if len(pend) >= 2 or (pend and time.time() > deadline - 160):
+            for it in pend:
+                sessions_seen.add(it["session_id"])
+                key = "a" if "par_a.txt" in it["summary"] else "b"
+                action = "allow" if key == "a" else "deny"
+                if it["id"] not in decisions:
+                    decisions[it["id"]] = (key, action, app.act({"action": action, "id": it["id"]}))
+        time.sleep(0.2)
+    for t in threads:
+        t.join(5)
+    a_ok = os.path.exists(os.path.join(projs["a"], "par_a.txt"))
+    b_ok = os.path.exists(os.path.join(projs["b"], "par_b.txt"))
+    log(f"  höchstens gleichzeitig offen: {max_pending}, Sitzungen: {len(sessions_seen)}, Entscheidungen: {list(decisions.values())}")
+    check("Zwei Sitzungen gleichzeitig", max_pending >= 2 and len(sessions_seen) == 2 and a_ok and not b_ok,
+          f"2 Karten gleichzeitig={max_pending >= 2}, A erlaubt -> Datei={a_ok}, B abgelehnt -> Datei={b_ok}")
+
+
 def crash_case(app, settings, model):
     proj = new_project("proj-crash")
     fname = "crash_e2e.txt"
@@ -406,6 +448,8 @@ def main():
             ask_multi_case(app, settings, args.model)
         if want("host"):
             host_cases(app, settings, args.model)
+        if want("parallel"):
+            parallel_case(app, settings, args.model)
         if want("crash"):
             crash_case(app, settings, args.model)
     finally:

@@ -16,6 +16,35 @@ public struct SessionInfo: Sendable, Equatable, Identifiable {
     public var startedAt: Date
     public var lastActivity: Date
     public var modLastSeen: Date?
+
+    /// Kurzer Statustext für Menü und Übersicht.
+    public var statusText: String {
+        switch phase {
+        case .idle: "bereit"
+        case .working: currentTool.map { "arbeitet · \($0)" } ?? "arbeitet"
+        case .waiting: "wartet auf dich"
+        case .done: "fertig"
+        }
+    }
+
+    /// Zweite Zeile der Übersicht: worauf gewartet wird bzw. die letzte Antwort.
+    public var detailText: String? {
+        switch phase {
+        case .waiting: waitingMessage ?? lastSummary
+        default: lastSummary
+        }
+    }
+}
+
+public enum RelativeTime {
+    /// „gerade eben", „vor 3 min", „vor 2 h".
+    public static func text(from date: Date, now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(date)))
+        if s < 45 { return "gerade eben" }
+        if s < 3600 { return "vor \(max(1, (s + 30) / 60)) min" }
+        if s < 86400 { return "vor \(s / 3600) h" }
+        return "vor \(s / 86400) d"
+    }
 }
 
 public struct PermissionCard: Sendable, Equatable {
