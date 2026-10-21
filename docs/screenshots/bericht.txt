@@ -1,11 +1,12 @@
 Bildschirm: (0.0, 0.0, 1470.0, 956.0), Notch: (645.5, 924.0, 179.0, 32.0), echte Notch: true
-Panel-Rahmen: (481.0, 356.0, 508.0, 600.0)
-01-freigabe: Karte (Pixel) (56.0, 0.0, 903.0, 427.0), Bild 1016x1200
-02-frage: Karte (Pixel) (56.0, 0.0, 903.0, 743.0), Bild 1016x1200
-03-frage-text: Karte (Pixel) (56.0, 0.0, 903.0, 759.0), Bild 1016x1200
-04-gefahr: Karte (Pixel) (56.0, 0.0, 903.0, 429.0), Bild 1016x1200
-05-fertig: Karte (Pixel) (56.0, 0.0, 903.0, 325.0), Bild 1016x1200
-06-warteschlange: Karte (Pixel) (56.0, 0.0, 903.0, 527.0), Bild 1016x1200
-07-sitzungen: Karte (Pixel) (56.0, 0.0, 903.0, 459.0), Bild 1016x1200
-08-lang: Karte (Pixel) (56.0, 0.0, 903.0, 773.0), Bild 1016x1200
+Panel-Rahmen: (481.0, 236.0, 508.0, 720.0)
+01-freigabe: Karte (Pixel) (56.0, 0.0, 903.0, 429.0), Bild 1016x1440
+02-frage: Karte (Pixel) (56.0, 0.0, 903.0, 743.0), Bild 1016x1440
+03-frage-text: Karte (Pixel) (56.0, 0.0, 903.0, 759.0), Bild 1016x1440
+04-gefahr: Karte (Pixel) (56.0, 0.0, 903.0, 431.0), Bild 1016x1440
+05-fertig: Karte (Pixel) (56.0, 0.0, 903.0, 325.0), Bild 1016x1440
+06-warteschlange: Karte (Pixel) (56.0, 0.0, 903.0, 527.0), Bild 1016x1440
+07-sitzungen: Karte (Pixel) (56.0, 0.0, 903.0, 459.0), Bild 1016x1440
+08-lang: Karte (Pixel) (56.0, 0.0, 903.0, 775.0), Bild 1016x1440
+09-breit: Karte (Pixel) (56.0, 0.0, 903.0, 725.0), Bild 1016x1440
 99-eingeklappt: Karte (Pixel) (342.0, 0.0, 333.0, 55.0)

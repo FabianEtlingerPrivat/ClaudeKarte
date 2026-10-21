@@ -52,7 +52,7 @@ scripts/e2e.py                                     # Ende-zu-Ende mit echtem cla
 
 Der Ende-zu-Ende-Test startet die App mit eigenem Port und eigenem Datenordner (`.work/e2e`), schreibt eine temporäre Settings-Datei und lässt einen Testclient die Karte über die Test-Schnittstelle beantworten. Diese Schnittstelle ist nur mit `--test-api` aktiv. Eigene `~/.claude`-Einstellungen werden dabei nicht geladen (`--setting-sources project`).
 
-Startargumente der App: `--port <n>` (oder `CLAUDEKARTE_PORT`), `CLAUDEKARTE_HOME=<Ordner>` statt `~/.claudekarte`, `--demo <freigabe|frage|frage-text|gefahr|fertig|warteschlange|sitzungen|lang>`, `--screenshots <Ordner>`, `--test-api` (nur für Tests).
+Startargumente der App: `--port <n>` (oder `CLAUDEKARTE_PORT`), `CLAUDEKARTE_HOME=<Ordner>` statt `~/.claudekarte`, `--demo <freigabe|frage|frage-text|gefahr|fertig|warteschlange|sitzungen|lang|breit>`, `--screenshots <Ordner>`, `--test-api` (nur für Tests).
 
 ## Installation (erst nach deinem Ok)
 
@@ -90,15 +90,16 @@ Danach die App beenden und aus `/Applications` löschen, das Anmeldeobjekt entfe
   - Zeit: 3 s für den Kopf, 10 s für die ganze Anfrage
   - Verbindungen: 64 gleichzeitig, davon höchstens 16 unangemeldete (ältere werden verdrängt)
 - Eingaben werden streng als JSON geprüft. Anzeigetexte werden gesäubert:
-  - Steuer-, Richtungs-, Nullbreiten- und Füllzeichen werden sichtbar als `�` ersetzt.
+  - Steuer-, Richtungs-, Nullbreiten- und Füllzeichen werden sichtbar als `�` ersetzt, ebenso mehr als 2 gestapelte Kombinationszeichen.
   - Unicode-Zeilentrenner zählen als Zeilen.
   - Lange Leerzeichen- und Leerzeilen-Folgen erscheinen als `␣×600` bzw. `⏎×9`.
 - **Erlauben mit einem Klick** gibt es nur, wenn der ganze Befehl auf einen Blick sichtbar ist und nichts gefährlich wirkt. Sonst muss man 1,2 s gedrückt halten. Das gilt für:
   - lange Befehle (im Rollfeld, „bitte ganz lesen“)
   - gekürzte Inhalte („+N Zeichen nicht angezeigt“)
-  - gefährliche Befehle: `rm -rf`, `sudo`, `git push --force`, `git reset --hard`, auch versteckt hinter `\rm`, `eval`, `bash -c`, `$(…)` usw.
-  - nicht auswertbare Befehle (`$(…)`/`$VAR` als Befehl)
-  - Schreiben außerhalb des Projekts oder in `.git`, `.claude`, `.vscode`, `.env*`
+  - gefährliche Befehle: `rm -rf`, `sudo`, `git push --force`, `git reset --hard`, auch versteckt hinter `\rm`, `eval`, `bash -c`, `$(…)` usw., sowie alles, was über eine Pipe oder `<<<` in eine Shell geht (`… | sh`)
+  - Inhalte, die höher sind als sichtbar: Die Karte misst die echte Höhe (z. B. bei sehr breiten Schriftzeichen)
+  - nicht auswertbare Befehle (`$(…)`/`$VAR` als Befehl, mehr als 4 Ebenen Verschachtelung, mehr als 256 Teilauswertungen oder über 20 000 Zeichen)
+  - Schreiben außerhalb des Projekts (Symlinks werden aufgelöst, Groß-/Kleinschreibung egal), auf einen Symlink oder in `.git`, `.claude`, `.vscode`, `.githooks`, `.env*`
 
   Beim Schreiben von Dateien zeigt die Karte einen Ausschnitt und die Größe des Inhalts. Die Beschreibung, die Claude mitschickt, ist als „Claudes Beschreibung“ gekennzeichnet.
 - Eine neue Karte nimmt Klicks erst nach 0,5 s an, Doppelklicks nie. So trifft ein schneller zweiter Klick nicht die nächste, ungelesene Karte.

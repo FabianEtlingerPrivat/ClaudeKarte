@@ -310,12 +310,34 @@ struct HoldToConfirmButton: View {
 
 // MARK: - Freigabe
 
+/// Gemessene Höhe eines Inhalts (für Rollfelder, die nie still abschneiden).
+struct SummaryHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+struct PreviewHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 struct PermissionView: View {
     let item: PendingItem
     let card: PermissionCard
     let actions: CardActions
+    @State private var summaryHeight: CGFloat = 0
+    @State private var previewHeight: CGFloat = 0
 
     static let red = Color(red: 0.92, green: 0.22, blue: 0.2)
+    static let summaryMax: CGFloat = 170
+    static let previewMax: CGFloat = 120
+
+    /// Der gemessene Inhalt ist höher als sichtbar (unabhängig von der Schätzung im Modell).
+    private var summaryOverflows: Bool { summaryHeight > Self.summaryMax + 0.5 }
+    private var previewOverflows: Bool { previewHeight > Self.previewMax + 0.5 }
+    private var mustHold: Bool {
+        card.requiresHold || summaryOverflows || (card.previewIsDecisive && previewOverflows)
+    }
 
     var icon: String {
         switch card.toolName {
@@ -347,7 +369,7 @@ struct PermissionView: View {
                 }
             }
             summaryBox(danger: danger)
-            if card.isLong || card.hiddenCharacters > 0 {
+            if card.isLong || card.hiddenCharacters > 0 || summaryOverflows {
                 Label(card.hiddenCharacters > 0
                       ? "Gekürzt: \(card.hiddenCharacters) Zeichen nicht angezeigt. Erlauben nur per Gedrückthalten."
                       : "Langer Inhalt: bitte ganz lesen (rollen). Erlauben nur per Gedrückthalten.",
@@ -358,18 +380,18 @@ struct PermissionView: View {
             }
             if let preview = card.preview {
                 VStack(alignment: .leading, spacing: 4) {
-                    let previewText = Text(preview)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    // Nie still abschneiden: lange Ausschnitte im Rollfeld.
-                    if card.previewIsLong {
-                        ScrollView(.vertical) { previewText.fixedSize(horizontal: false, vertical: true) }
-                            .scrollIndicators(.visible)
-                            .frame(height: 120)
-                    } else {
-                        previewText.fixedSize(horizontal: false, vertical: true)
+                    // Nie still abschneiden: immer im Rollfeld, so hoch wie gemessen, höchstens 120 pt.
+                    ScrollView(.vertical) {
+                        Text(preview)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(GeometryReader { g in Color.clear.preference(key: PreviewHeightKey.self, value: g.size.height) })
                     }
+                    .scrollIndicators(.visible)
+                    .onPreferenceChange(PreviewHeightKey.self) { previewHeight = $0 }
+                    .frame(height: min(max(previewHeight, 14), Self.previewMax))
                     if let info = card.previewInfo {
                         Text(card.previewHiddenCharacters > 0 ? "\(info) · Ausschnitt" : info)
                             .font(.system(size: 10.5))
@@ -392,7 +414,7 @@ struct PermissionView: View {
                 Spacer()
                 Button("Ablehnen") { actions.deny(item.id) }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
-                if card.requiresHold {
+                if mustHold {
                     HoldToConfirmButton(title: "Halten zum Erlauben", duration: 1.2) { actions.allow(item.id) }
                 } else {
                     Button("Erlauben") { actions.allow(item.id) }
@@ -403,25 +425,22 @@ struct PermissionView: View {
         }
     }
 
-    @ViewBuilder
+    /// Befehl immer im Rollfeld: so hoch wie gemessen, höchstens 170 pt. Ist er höher, wird gerollt,
+    /// der Hinweis erscheint und Erlauben verlangt Gedrückthalten.
     private func summaryBox(danger: Bool) -> some View {
-        let text = Text(card.summary)
-            .font(.system(size: 12.5, design: .monospaced))
-            .foregroundStyle(.white.opacity(0.92))
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        Group {
-            if card.isLong {
-                ScrollView(.vertical) {
-                    text.fixedSize(horizontal: false, vertical: true).padding(10)
-                }
-                .scrollIndicators(.visible)
-                .frame(height: 170)
-            } else {
-                // Kein lineLimit: passt laut Schätzung ganz hinein und wird nie still gekürzt.
-                text.fixedSize(horizontal: false, vertical: true).padding(10)
-            }
+        ScrollView(.vertical) {
+            Text(card.summary)
+                .font(.system(size: 12.5, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.92))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .background(GeometryReader { g in Color.clear.preference(key: SummaryHeightKey.self, value: g.size.height) })
         }
+        .scrollIndicators(.visible)
+        .onPreferenceChange(SummaryHeightKey.self) { summaryHeight = $0 }
+        .frame(height: min(max(summaryHeight, 36), Self.summaryMax))
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(danger ? Color(red: 0.35, green: 0.05, blue: 0.05) : Color.white.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)

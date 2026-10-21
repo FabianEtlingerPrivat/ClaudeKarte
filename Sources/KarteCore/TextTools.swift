@@ -14,13 +14,19 @@ public enum TextTools {
         invisibleScalars.contains(scalar.value) || invisibleRanges.contains { $0.contains(scalar.value) }
     }
 
-    /// Ungefähre Breite in Spalten (breite ostasiatische Zeichen und Emoji zählen doppelt).
+    /// Vorsichtig geschätzte Breite in Spalten: Lateinisch und übliche Zeichen 1, alles andere 3
+    /// (Schriften wie Keilschrift oder ﷽ sind viel breiter als ein Monospace-Zeichen).
+    /// Die Karte misst zusätzlich die echte Höhe; die Schätzung ist nur die erste Hürde.
     static func columns(_ scalar: Unicode.Scalar) -> Int {
         let v = scalar.value
-        let wide: [ClosedRange<UInt32>] = [0x1100...0x115F, 0x2E80...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF,
-                                           0xFE30...0xFE4F, 0xFF00...0xFF60, 0xFFE0...0xFFE6, 0x1F300...0x1FAFF,
-                                           0x20000...0x3FFFD]
-        return wide.contains { $0.contains(v) } ? 2 : 1
+        switch scalar.properties.generalCategory {
+        case .nonspacingMark, .enclosingMark: return 0
+        default: break
+        }
+        if v < 0x0250 || (0x2000...0x206F).contains(v) || v == 0xFFFD || v == 0x2423 || v == 0x23CE || v == 0x00D7 {
+            return 1
+        }
+        return 3
     }
 
     /// Geschätzte Zahl der Bildschirmzeilen bei `columns` Zeichen pro Zeile (mit Umbruch).
@@ -40,8 +46,18 @@ public enum TextTools {
     public static func sanitize(_ text: String, showRuns: Bool = false) -> String {
         var out = String.UnicodeScalarView()
         var previousWasCR = false
+        var marks = 0
         for scalar in text.unicodeScalars {
             defer { previousWasCR = scalar == "\r" }
+            // Gestapelte Kombinationszeichen („Zalgo") können andere Zeilen überdecken: höchstens 2 je Zeichen.
+            switch scalar.properties.generalCategory {
+            case .nonspacingMark, .enclosingMark:
+                marks += 1
+                if marks == 3 { out.append("\u{FFFD}") }
+                if marks >= 3 { continue }
+            default:
+                marks = 0
+            }
             if lineBreakScalars.contains(scalar.value) {
                 if scalar == "\n" && previousWasCR { continue }
                 out.append("\n")
@@ -126,19 +142,32 @@ public enum DangerDetector {
     /// Höchste Verschachtelung (eval, sh -c, $(…)), danach gilt ein Befehl als verschleiert.
     static let maxDepth = 4
 
-    public static func assess(command: String) -> String? {
-        assess(command: command, depth: 0)
+    /// Längere Befehle werden nicht ausgewertet (sie verlangen ohnehin Gedrückthalten).
+    static let maxAnalyzedLength = 20_000
+    /// Höchstzahl verschachtelter Auswertungen je Befehl (eval, sh -c, $(…)).
+    static let maxEvaluations = 256
+
+    /// Zähler, damit eine Prüfung nie mehr als `maxEvaluations` Teilauswertungen braucht.
+    final class Budget {
+        var remaining = DangerDetector.maxEvaluations
     }
 
-    static func assess(command: String, depth: Int) -> String? {
-        guard depth <= maxDepth else { return "verschleierter Befehl" }
+    public static func assess(command: String) -> String? {
+        guard command.utf8.count <= maxAnalyzedLength else { return "verschleierter Befehl" }
+        return assess(command: command, depth: 0, budget: Budget())
+    }
+
+    static func assess(command: String, depth: Int, budget: Budget) -> String? {
+        budget.remaining -= 1
+        guard depth <= maxDepth, budget.remaining >= 0 else { return "verschleierter Befehl" }
         let parsed = parse(command)
-        if let reason = assessSegments(parsed.segments, depth: depth) { return reason }
+        if let reason = assessSegments(parsed.segments, depth: depth, budget: budget) { return reason }
         // Befehlsersetzungen in doppelten Anführungszeichen laufen trotzdem.
         for inner in parsed.substitutions {
-            if let reason = assess(command: inner, depth: depth + 1) { return reason }
+            if let reason = assess(command: inner, depth: depth + 1, budget: budget) { return reason }
         }
         if hasDynamicCommand(command) { return "verschleierter Befehl" }
+        if feedsShell(command) { return "Ausführung über Pipe" }
         return nil
     }
 
@@ -147,6 +176,9 @@ public enum DangerDetector {
         guard let path, !path.isEmpty else { return nil }
         let base = cwd.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let target = URL(fileURLWithPath: path, relativeTo: base).standardizedFileURL
+        // Ist das Ziel selbst ein Symlink, schreibt das Werkzeug womöglich anderswohin.
+        var st = stat()
+        if lstat(target.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK { return "Ziel ist ein Symlink" }
         // Symlinks in bestehenden Ordnern auflösen (z. B. ein Link im Projekt, der nach außen zeigt).
         let resolved = target.deletingLastPathComponent().resolvingSymlinksInPath()
             .appendingPathComponent(target.lastPathComponent).path
@@ -172,7 +204,7 @@ public enum DangerDetector {
         return nil
     }
 
-    static func assessSegments(_ parts: [[String]], depth: Int) -> String? {
+    static func assessSegments(_ parts: [[String]], depth: Int, budget: Budget) -> String? {
         for words in parts where !words.isEmpty {
             let names = words.map(baseName)
             if names.contains("sudo") || names.contains("doas") { return "sudo" }
@@ -194,13 +226,13 @@ public enum DangerDetector {
             // Befehle in Befehlen: nur das erste eval bzw. sh -c je Teilbefehl (es umfasst den Rest),
             // mit begrenzter Tiefe – sonst wächst die Laufzeit exponentiell.
             if let i = names.firstIndex(of: "eval"), i + 1 < words.count {
-                if let r = assess(command: words[(i + 1)...].joined(separator: " "), depth: depth + 1) { return r }
+                if let r = assess(command: words[(i + 1)...].joined(separator: " "), depth: depth + 1, budget: budget) { return r }
             }
             if let i = names.firstIndex(where: { shells.contains($0) }) {
                 var j = i + 1
                 while j < words.count, words[j].hasPrefix("-") {
                     if words[j].dropFirst().contains("c"), j + 1 < words.count {
-                        if let r = assess(command: words[j + 1], depth: depth + 1) { return r }
+                        if let r = assess(command: words[j + 1], depth: depth + 1, budget: budget) { return r }
                         break
                     }
                     j += 1
@@ -236,8 +268,17 @@ public enum DangerDetector {
 
     /// Ein Befehlswort, das erst zur Laufzeit entsteht (`$(…)`, Backticks, `$VAR`), ist nicht auswertbar –
     /// auch hinter Präfix-Befehlen wie `env`, `command`, `exec`, `nohup`, `nice`, `time`, `xargs`.
+    nonisolated(unsafe) static let dynamicCommand = #/(?:^|[;&|\n(]|\bthen|\bdo|\belse)\s*(?:(?:env|command|exec|nohup|nice|time|xargs|builtin|sudo)\s+(?:-\S+\s+(?:\d+\s+)?)*)*["']?(?:\$\(|`|\$\{?[A-Za-z_])/#
+
+    /// Text, der in eine Shell geleitet wird: `… | sh`, `bash <<< '…'`, `sh <(…)`, `source <(…)`.
+    nonisolated(unsafe) static let shellFeed = #/(?:\|\s*(?:sudo\s+)?(?:\S*/)?(?:ba|z|da|k|c|tc|fi)?sh\b)|(?:(?:^|[\s;&|(])(?:\S*/)?(?:ba|z|da|k|c|tc|fi)?sh\b[^;&|\n]*<<<)|(?:(?:^|[\s;&|(])(?:(?:\S*/)?(?:ba|z|da|k)?sh|source|\.)\s+<\()/#
+
     static func hasDynamicCommand(_ command: String) -> Bool {
-        command.contains(/(?:^|[;&|\n(]|\bthen|\bdo|\belse)\s*(?:(?:env|command|exec|nohup|nice|time|xargs|builtin|sudo)\s+(?:-\S+\s+(?:\d+\s+)?)*)*["']?(?:\$\(|`|\$\{?[A-Za-z_])/)
+        command.contains(dynamicCommand)
+    }
+
+    static func feedsShell(_ command: String) -> Bool {
+        command.contains(shellFeed)
     }
 
     /// Zerlegt eine Befehlszeile grob in Wörter je Teilbefehl (`;`, `&&`, `||`, `|`, Zeilen, Klammern).

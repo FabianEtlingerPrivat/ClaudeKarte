@@ -5,7 +5,7 @@ import SwiftUI
 /// Rahmenloses, nicht aktivierendes Panel oben in der Bildschirmmitte, über der Menüleiste.
 final class NotchPanel: NSPanel {
     /// Feste Fenstergröße; die Karte wird darin oben mittig gezeichnet.
-    static let size = CGSize(width: Layout.cardWidth + 2 * Layout.shadowMargin, height: 600)
+    static let size = CGSize(width: Layout.cardWidth + 2 * Layout.shadowMargin, height: 720)
 
     init() {
         super.init(contentRect: CGRect(origin: .zero, size: Self.size),

