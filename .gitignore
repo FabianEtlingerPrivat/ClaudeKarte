@@ -6,3 +6,4 @@ DerivedData/
 *.xcuserstate
 .DS_Store
 mod/karte-send/.claude-plugin/types/
+*.profraw

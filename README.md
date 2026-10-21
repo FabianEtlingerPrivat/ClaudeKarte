@@ -1,0 +1,127 @@
+# ClaudeKarte
+
+Eine kleine Mac-App, die direkt unter der Notch eine schwarze Karte zeigt, sobald Claude Code etwas von dir braucht. Sie läuft neben Alcove, ersetzt es nicht und verändert es nicht.
+
+| Freigabe | Frage | Gefährlicher Befehl | Fertig |
+| --- | --- | --- | --- |
+| ![Freigabe](docs/screenshots/01-freigabe.png) | ![Frage](docs/screenshots/02-frage.png) | ![Gefahr](docs/screenshots/04-gefahr.png) | ![Fertig](docs/screenshots/05-fertig.png) |
+
+Was die Karte kann:
+
+1. **Befehle freigeben:** *Erlauben*, *Ablehnen* oder *Im Terminal* (dann fragt Claude Code wie gewohnt selbst).
+2. **Fragen beantworten:** Claudes Auswahlfragen (`AskUserQuestion`) per Klick, mit Mehrfachauswahl und eigenem Text.
+3. **Status und „Fertig“-Karte:** Das Menüleisten-Symbol zeigt, ob Claude arbeitet oder wartet. Nach jeder fertigen Antwort erscheint eine Karte mit der Antwort in Kurzform. Die Übersicht aller Sitzungen öffnest du über das Menü *Sitzungen unter der Notch zeigen*.
+4. **Antworten schreiben:** In der „Fertig“-Karte eine Antwort tippen; der Mod `karte-send` reicht sie in die laufende Sitzung ein.
+
+## Kostet das Tokens?
+
+Nein, die App selbst nicht. Claude Code schickt die Hook-Daten als normalen HTTP-Aufruf an `127.0.0.1`, also an deinen eigenen Mac, und dabei wird kein Modell gefragt. Es gibt keine `prompt`- oder `agent`-Hooks und keinen zusätzlichen Text in Claudes Kontext. Eine Antwort, die du über die Karte schickst, kostet so viel wie eine selbst getippte Nachricht. Das „Token“ in der Hook-URL ist ein zufälliges Passwort für den lokalen Server, kein API-Token.
+
+## So funktioniert es
+
+```
+Claude Code ──HTTP-POST 127.0.0.1:53210/hook/<weg>?t=<Token>──▶ ClaudeKarte.app (Menüleiste, kein Dock-Symbol)
+                                                                  │ lokaler Server (Network.framework)
+                                                                  │ Zustand: Sitzungen, Warteschlange
+                                                                  │ SwiftUI-Karte in einem NSPanel unter der Notch
+Claude Code ◀──────────── JSON-Antwort (allow / deny / Antworten / leer) ┘
+Mod karte-send ──GET /mod/next?session=<id>──▶ App ──▶ $.prompt.submit({ text, asUser: true })
+```
+
+| Weg | Hook | Antwort der App |
+| --- | --- | --- |
+| `/hook/permission` | `PermissionRequest` (Timeout 590 s) | wartet auf den Klick, dann `decision.behavior` = `allow` oder `deny` |
+| `/hook/ask` | `PreToolUse` mit Matcher `AskUserQuestion` (590 s) | wartet auf die Auswahl, dann `permissionDecision: "allow"` mit `updatedInput` (`questions` unverändert plus `answers`) |
+| `/hook/status` | `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SessionStart`, `SessionEnd`, `UserPromptSubmit` (5 s) | sofort leere 2xx-Antwort |
+| `/mod/next` | Mod `karte-send` (Anmeldung per HMAC, ohne Token) | signierte Nachricht `{"text": …, "sig": …}` oder nach höchstens 25 s `204` |
+
+**Fail-open:** Wenn die App nicht läuft, abstürzt oder du 9 Minuten nicht antwortest, verhält sich Claude Code normal (seine eigene Abfrage bzw. bei `claude -p` die übliche Ablehnung). Ohne deinen Klick gibt es nie eine Freigabe. Entscheidest du anderswo (Terminal, VS-Code-Panel), verschwindet die Karte, sobald Claude Code auflegt, das Werkzeug läuft (`PostToolUse`) oder die Sitzung weitergeht (`Stop`, `UserPromptSubmit`).
+
+## Bauen und testen
+
+Voraussetzungen: Xcode 27.1 (einmalig `sudo xcodebuild -license accept` und `sudo xcodebuild -runFirstLaunch`). Fremdbibliotheken gibt es keine.
+
+```bash
+scripts/build.sh                                   # baut build/ClaudeKarte.app (xcodebuild, sonst swift build), ad hoc signiert
+xcodebuild test -scheme ClaudeKarte-Package -destination 'platform=macOS'   # Unit-Tests (Swift Testing)
+python3 -m unittest discover -s Tests/scripts      # Tests der Installations-Skripte
+claude plugin validate mod/karte-send && claude plugin test mod/karte-send
+scripts/screenshots.sh                             # Screenshots aller Demo-Zustände nach docs/screenshots
+scripts/e2e.py                                     # Ende-zu-Ende mit echtem claude -p (kostet Kontingent)
+```
+
+Der Ende-zu-Ende-Test startet die App mit eigenem Port und eigenem Datenordner (`.work/e2e`), schreibt eine temporäre Settings-Datei und lässt einen Testclient die Karte über die Test-Schnittstelle beantworten. Diese Schnittstelle ist nur mit `--test-api` aktiv. Eigene `~/.claude`-Einstellungen werden dabei nicht geladen (`--setting-sources project`).
+
+Startargumente der App: `--port <n>` (oder `CLAUDEKARTE_PORT`), `CLAUDEKARTE_HOME=<Ordner>` statt `~/.claudekarte`, `--demo <freigabe|frage|frage-text|gefahr|fertig|warteschlange|sitzungen|lang>`, `--screenshots <Ordner>`, `--test-api` (nur für Tests).
+
+## Installation (erst nach deinem Ok)
+
+Nichts davon passiert automatisch:
+
+1. `scripts/build.sh`, dann `build/ClaudeKarte.app` selbst nach `/Applications` kopieren.
+2. Die App einmal starten. Sie legt `~/.claudekarte/hook-token` an (Ordner 0700, Datei 0600).
+3. Die Hooks eintragen:
+   ```bash
+   scripts/install.sh            # Vorschau, schreibt nichts
+   scripts/install.sh --apply    # Sicherung anlegen, nachfragen, eintragen
+   ```
+   Das Skript fügt nur ClaudeKarte-Einträge hinzu. Deine bestehenden Hooks (z. B. dein `SessionEnd`-Hook) bleiben unberührt; das prüft das Skript vor dem Schreiben. Die Datei bekommt danach die Rechte 0600, weil sie das Token enthält.
+4. Optional ein Anmeldeobjekt: Systemeinstellungen → Allgemein → Anmeldeobjekte → ClaudeKarte.
+5. Optional der Mod für „Antworten schreiben“: siehe [mod/karte-send/README.md](mod/karte-send/README.md). Er hieß im Plan „claude-karte-send“, aber `claude plugin validate` reserviert Namen mit `claude-` für Anthropic.
+
+## Deinstallation
+
+```bash
+scripts/uninstall.sh            # Vorschau
+scripts/uninstall.sh --apply    # Sicherung, nachfragen, alle ClaudeKarte-Hooks entfernen
+```
+
+Danach die App beenden und aus `/Applications` löschen, das Anmeldeobjekt entfernen und bei Bedarf `~/.claudekarte` löschen. Sicherungen der Settings liegen neben der Datei als `settings.json.claudekarte-backup-<Zeit>`.
+
+## Sicherheit
+
+- Der Server hört nur auf `127.0.0.1`. Ein falsches oder fehlendes Token ergibt `401` ohne Details. Token, Host und Origin werden geprüft, sobald der Kopf der Anfrage da ist, also bevor ein Body gepuffert wird.
+- Erlaubt ist nur `Host: 127.0.0.1:<Port>` oder `localhost:<Port>`. Anfragen mit `Origin` oder fremdem `Sec-Fetch-Site` werden abgelehnt, damit Webseiten den Server nicht ansprechen können.
+- Feste Grenzen:
+  - Header: 16 KiB und 64 Zeilen
+  - Body: 2 MiB
+  - Zeit: 3 s für den Kopf, 10 s für die ganze Anfrage
+  - Verbindungen: 64 gleichzeitig, davon höchstens 16 unangemeldete (ältere werden verdrängt)
+- Eingaben werden streng als JSON geprüft. Anzeigetexte werden gesäubert:
+  - Steuer-, Richtungs-, Nullbreiten- und Füllzeichen werden sichtbar als `�` ersetzt.
+  - Unicode-Zeilentrenner zählen als Zeilen.
+  - Lange Leerzeichen- und Leerzeilen-Folgen erscheinen als `␣×600` bzw. `⏎×9`.
+- **Erlauben mit einem Klick** gibt es nur, wenn der ganze Befehl auf einen Blick sichtbar ist und nichts gefährlich wirkt. Sonst muss man 1,2 s gedrückt halten. Das gilt für:
+  - lange Befehle (im Rollfeld, „bitte ganz lesen“)
+  - gekürzte Inhalte („+N Zeichen nicht angezeigt“)
+  - gefährliche Befehle: `rm -rf`, `sudo`, `git push --force`, `git reset --hard`, auch versteckt hinter `\rm`, `eval`, `bash -c`, `$(…)` usw.
+  - nicht auswertbare Befehle (`$(…)`/`$VAR` als Befehl)
+  - Schreiben außerhalb des Projekts oder in `.git`, `.claude`, `.vscode`, `.env*`
+
+  Beim Schreiben von Dateien zeigt die Karte einen Ausschnitt und die Größe des Inhalts. Die Beschreibung, die Claude mitschickt, ist als „Claudes Beschreibung“ gekennzeichnet.
+- Eine neue Karte nimmt Klicks erst nach 0,5 s an, Doppelklicks nie. So trifft ein schneller zweiter Klick nicht die nächste, ungelesene Karte.
+- Der Mod meldet sich per Challenge-Response an. Er schickt nie das Token, sondern `HMAC(Token, Zufallswert‖Zeit‖Sitzung)`, und prüft die HMAC-Signatur jeder Nachricht. Ein fremdes Programm auf dem Port erfährt so nichts und kann keine Eingaben unterschieben. Jeder Zufallswert gilt nur einmal und höchstens ±60 s.
+- Ist der Port beim Start belegt oder musste das Token neu erzeugt werden, zeigt die App eine Warnkarte unter der Notch.
+- Befehle und Antworten werden nicht gespeichert, es gibt kein Protokoll. Netzverbindungen nach außen, Analyse oder Update-Check gibt es nicht.
+- `settings.json` wird nur über die Skripte geändert:
+  - Trockenlauf ist Standard, vor dem Schreiben gibt es eine Rückfrage und eine Sicherung (0600).
+  - Ist die Datei inzwischen geändert worden, bricht das Skript ab.
+  - JSON wird streng gelesen (keine doppelten Schlüssel, kein `NaN`).
+  - Entfernt werden nur Einträge in genau der ClaudeKarte-Form (Port, Weg, 64-stelliges Token).
+  - Tokens erscheinen in keiner Vorschau.
+
+**Restrisiko (Architektur der HTTP-Hooks):** Läuft die App *nicht*, könnte ein anderes lokales Programm (z. B. ein anderes Benutzerkonto) den Port belegen. Es bekäme dann die Hook-Anfragen von Claude Code samt Token in der URL und könnte Freigaben beantworten. Das liegt daran, dass Claude Code bei HTTP-Hooks die URL selbst aufruft. Ein Programm deines eigenen Benutzers könnte ohnehin `settings.json` ändern. Gegenmaßnahmen:
+- die Warnkarte bei belegtem Port
+- die App als Anmeldeobjekt immer laufen lassen
+- bei Verdacht das Token neu erzeugen (Datei löschen, App neu starten, `scripts/install.sh --apply`)
+
+Der Mod ist davon nicht betroffen (siehe oben).
+
+## Bekannte Grenzen
+
+- **VS-Code-Panel:** Hook und Panel laufen nebeneinander, wer zuerst entscheidet, gilt. Lehnt das Panel ab, legt Claude Code den Hook nicht sofort auf. Die Karte verschwindet dann erst mit dem nächsten Ereignis der Sitzung (im Test nach etwa 3 s mit `Stop`). Siehe [HANDTEST.md](HANDTEST.md).
+- **Alcove:** Beide zeichnen an der Notch. Ob sie sich beim Aufklappen überschneiden, prüft nur der Handtest.
+- **Mod-API:** Early Access, kann sich mit Claude-Code-Updates ändern. Die Karte funktioniert auch ohne Mod.
+- Signiert ist die App nur ad hoc. Mit `CLAUDEKARTE_SIGN_IDENTITY=<Name> scripts/build.sh` lässt sich ein selbst erstelltes Zertifikat verwenden.
+
+Weitere Unterlagen: [PLAN.md](PLAN.md), [ABNAHME.md](ABNAHME.md), [HANDTEST.md](HANDTEST.md).

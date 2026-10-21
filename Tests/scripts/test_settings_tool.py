@@ -87,7 +87,8 @@ class DryRunTests(Base):
         os.unlink(self.token_file)
         rc, out = self.run_tool("install")
         self.assertEqual(rc, 0)
-        self.assertIn(settings_tool.TOKEN_PLACEHOLDER, out)
+        self.assertIn("noch kein Token", out)
+        self.assertIn("?t=<TOKEN>", out)
 
 
 class InstallTests(Base):
@@ -211,6 +212,87 @@ class UninstallTests(Base):
     def test_foreign_http_hooks_are_not_removed(self):
         foreign = {"hooks": {"Stop": [{"hooks": [{"type": "http", "url": "http://127.0.0.1:9999/andere-app"}]}]}}
         self.assertEqual(karte_hooks.remove_karte(foreign), foreign)
+
+    def test_review_s3_similar_foreign_hook_survives_uninstall(self):
+        # Fremder Hook, der dem alten, zu groben Muster entsprach (Port 8080, /hook/, ?t=).
+        foreign = {"hooks": {"Stop": [{"hooks": [{"type": "http", "url": "http://127.0.0.1:8080/hook/notify?t=abc"}]}]}}
+        self.write_settings(foreign)
+        rc, out = self.run_tool("uninstall", "--apply")
+        self.assertEqual(self.load(), foreign)
+        self.assertIn("Keine Änderung", out)
+
+    def test_review_s3_other_port_is_left_alone(self):
+        other = {"hooks": {"Stop": [{"hooks": [{"type": "http", "url": f"http://127.0.0.1:53999/hook/status?t={TOKEN}"}]}]}}
+        self.write_settings(other)
+        self.run_tool("uninstall", "--apply")
+        self.assertEqual(self.load(), other, "nur der angegebene Port (Standard 53210)")
+        self.run_tool("uninstall", "--apply", "--port", "53999")
+        self.assertEqual(self.load(), {})
+
+    def test_review_s8_uninstall_preview_masks_token(self):
+        self.write_settings(EXISTING)
+        self.run_tool("install", "--apply")
+        rc, out = self.run_tool("uninstall")
+        self.assertNotIn(TOKEN, out)
+        self.assertIn("?t=<TOKEN>", out)
+
+    def test_review_s8_old_token_masked_on_reinstall(self):
+        old = "cd" * 32
+        self.write_settings({"hooks": {"Stop": [{"hooks": [{"type": "http", "url": f"http://127.0.0.1:53210/hook/status?t={old}", "timeout": 5}]}]}})
+        rc, out = self.run_tool("install")
+        self.assertNotIn(old, out)
+
+
+class ConcurrencyTests(Base):
+    def test_review_s4_concurrent_change_aborts(self):
+        self.write_settings(EXISTING)
+
+        class ChangingStdin(io.StringIO):
+            def __init__(inner, path):
+                super().__init__()
+                inner.path = path
+
+            def readline(inner):
+                with open(inner.path) as f:
+                    data = json.load(f)
+                data["permissions"] = {"allow": ["Bash(ls)"], "deny": []}
+                with open(inner.path, "w") as f:
+                    json.dump(data, f)
+                return "ja\n"
+
+        out = io.StringIO()
+        rc = settings_tool.run("install", ["--settings", self.settings, "--token-file", self.token_file, "--apply"],
+                               stdin=ChangingStdin(self.settings), stdout=out)
+        self.assertEqual(rc, 2)
+        self.assertIn("inzwischen geändert", out.getvalue())
+        self.assertEqual(self.load()["permissions"]["deny"], [], "die fremde Änderung ist noch da")
+        self.assertNotIn("PermissionRequest", self.load().get("hooks", {}))
+        self.assertEqual(self.backups(), [])
+
+
+class StrictJSONTests(Base):
+    def test_review_s11_duplicate_keys_abort(self):
+        with open(self.settings, "w") as f:
+            f.write('{"model":"opus","model":"sonnet"}')
+        with self.assertRaises(SystemExit):
+            self.run_tool("install", "--apply")
+        self.assertEqual(read(self.settings), '{"model":"opus","model":"sonnet"}')
+
+    def test_review_s11_infinity_aborts(self):
+        for raw in ['{"x":1e400}', '{"x":NaN}', '{"x":-Infinity}']:
+            with open(self.settings, "w") as f:
+                f.write(raw)
+            with self.assertRaises(SystemExit):
+                self.run_tool("install", "--apply")
+            self.assertEqual(read(self.settings), raw)
+
+    def test_review_h4_symlinked_token_refused(self):
+        self.write_settings(EXISTING)
+        real = os.path.join(self.dir, "echt-token")
+        os.rename(self.token_file, real)
+        os.symlink(real, self.token_file)
+        with self.assertRaises(SystemExit):
+            self.run_tool("install")
 
 
 if __name__ == "__main__":

@@ -61,6 +61,12 @@ public struct HTTPRequestParser: Sendable {
         self.limits = limits
     }
 
+    /// Der Kopf der Anfrage (ohne Body), sobald er vollständig gelesen ist.
+    /// Damit lässt sich die Anmeldung prüfen, bevor der Body gepuffert wird.
+    public var headRequest: HTTPRequest? {
+        head.map { HTTPRequest(method: $0.method, path: $0.path, query: $0.query, headers: $0.headers) }
+    }
+
     /// Fügt Bytes hinzu. Gibt die fertige Anfrage zurück, sobald sie vollständig ist.
     public mutating func feed(_ data: Data) throws(HTTPParseError) -> HTTPRequest? {
         buffer.append(data)
@@ -106,7 +112,7 @@ public struct HTTPRequestParser: Sendable {
                 throw .badRequest
             }
             // Doppelte sicherheitsrelevante Header sind nicht erlaubt.
-            if headers[name] != nil, ["host", "content-length", "origin", "transfer-encoding"].contains(name) {
+            if headers[name] != nil, ["host", "content-length", "origin", "transfer-encoding", "sec-fetch-site"].contains(name) {
                 throw .badRequest
             }
             headers[name] = value

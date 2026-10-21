@@ -48,29 +48,60 @@ public enum RelativeTime {
 }
 
 public struct PermissionCard: Sendable, Equatable {
+    /// Ab hier wird der Hauptinhalt in einem Rollfeld gezeigt (und Erlauben verlangt Gedrückthalten).
+    public static let visibleLines = 8
+    public static let visibleChars = 500
+
     public var toolName: String
     /// Kurzer Titel, z. B. „Befehl ausführen".
     public var title: String
-    /// Hauptinhalt: Befehl, Dateipfad o. Ä. (gekürzt).
+    /// Hauptinhalt: Befehl, Dateipfad o. Ä. (gesäubert, lange Leerraum-Folgen sichtbar gemacht).
     public var summary: String
+    /// Zeichen des Hauptinhalts, die nicht einmal im Rollfeld gezeigt werden.
+    public var hiddenCharacters: Int
+    /// Hauptinhalt passt nicht auf die Karte und wird gerollt.
+    public var isLong: Bool
+    /// Beschreibung, die Claude selbst mitgeschickt hat.
     public var detail: String?
-    /// Grund, falls der Befehl gefährlich ist (dann nur per Gedrückthalten).
+    /// Ausschnitt des Inhalts (Datei-Inhalt, Änderung, Werkzeug-Parameter).
+    public var preview: String?
+    /// Größe des vollständigen Inhalts, z. B. „12 Zeilen, 340 Zeichen".
+    public var previewInfo: String?
+    /// Parameter, die die Entscheidung tragen, sind nur gekürzt sichtbar.
+    public var previewIsDecisive: Bool
+    public var previewHiddenCharacters: Int
+    /// Grund, falls der Befehl oder das Ziel gefährlich ist.
     public var danger: String?
 
-    public init(toolName: String, title: String, summary: String, detail: String? = nil, danger: String? = nil) {
+    public init(toolName: String, title: String, summary: String, hiddenCharacters: Int = 0, isLong: Bool = false,
+                detail: String? = nil, preview: String? = nil, previewInfo: String? = nil, previewIsDecisive: Bool = false,
+                previewHiddenCharacters: Int = 0, danger: String? = nil) {
         self.toolName = toolName
         self.title = title
         self.summary = summary
+        self.hiddenCharacters = hiddenCharacters
+        self.isLong = isLong
         self.detail = detail
+        self.preview = preview
+        self.previewInfo = previewInfo
+        self.previewIsDecisive = previewIsDecisive
+        self.previewHiddenCharacters = previewHiddenCharacters
         self.danger = danger
     }
 
-    public static func make(toolName: String, toolInput: JSONValue?) -> PermissionCard {
+    /// Erlauben nur per Gedrückthalten: bei Gefahr oder wenn nicht alles auf einen Blick sichtbar ist.
+    public var requiresHold: Bool {
+        danger != nil || isLong || hiddenCharacters > 0 || (previewIsDecisive && previewHiddenCharacters > 0)
+    }
+
+    public static func make(toolName: String, toolInput: JSONValue?, cwd: String? = nil) -> PermissionCard {
         let input = toolInput
         func s(_ key: String) -> String? { input?[key]?.stringValue }
         let title: String
         var summary: String
         var detail: String?
+        var content: String?
+        var decisive = false
         switch toolName {
         case "Bash":
             title = "Befehl ausführen"
@@ -79,12 +110,19 @@ public struct PermissionCard: Sendable, Equatable {
         case "Write":
             title = "Datei schreiben"
             summary = s("file_path") ?? ""
-        case "Edit", "MultiEdit":
+            content = s("content")
+        case "Edit":
             title = "Datei ändern"
             summary = s("file_path") ?? ""
+            content = s("new_string")
+        case "MultiEdit":
+            title = "Datei ändern"
+            summary = s("file_path") ?? ""
+            content = input?["edits"]?.arrayValue?.compactMap { $0["new_string"]?.stringValue }.joined(separator: "\n…\n")
         case "NotebookEdit":
             title = "Notebook ändern"
             summary = s("notebook_path") ?? ""
+            content = s("new_source")
         case "WebFetch":
             title = "Webseite abrufen"
             summary = s("url") ?? ""
@@ -97,18 +135,40 @@ public struct PermissionCard: Sendable, Equatable {
         default:
             title = toolName.hasPrefix("mcp__") ? "Werkzeug benutzen" : "\(toolName) benutzen"
             summary = toolName
-            if let obj = input?.objectValue, !obj.isEmpty,
-               let data = try? JSONEncoder().encode(input), let text = String(data: data, encoding: .utf8) {
-                detail = text
+            if let obj = input?.objectValue, !obj.isEmpty {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                if let data = try? encoder.encode(input), let text = String(data: data, encoding: .utf8) {
+                    content = text
+                    decisive = true
+                }
             }
         }
         if summary.isEmpty { summary = toolName }
+        let main = TextTools.clip(summary, maxChars: 4000, maxLines: 200, showRuns: true)
+        let isLong = main.lineCount > visibleLines || main.text.count > visibleChars
+        var preview: String?
+        var previewInfo: String?
+        var previewHidden = 0
+        if let content, !content.isEmpty {
+            let p = TextTools.clip(content, maxChars: 600, maxLines: 8, showRuns: true)
+            preview = p.text
+            previewHidden = p.hiddenCharacters
+            let lines = content.split(separator: "\n", omittingEmptySubsequences: false).count
+            previewInfo = "\(lines) Zeile\(lines == 1 ? "" : "n"), \(content.count) Zeichen"
+        }
         return PermissionCard(
             toolName: toolName,
             title: title,
-            summary: TextTools.display(summary, maxChars: 500, maxLines: 8),
+            summary: main.text,
+            hiddenCharacters: main.hiddenCharacters,
+            isLong: isLong,
             detail: detail.map { TextTools.display($0, maxChars: 200, maxLines: 3) },
-            danger: DangerDetector.assess(toolName: toolName, toolInput: input)
+            preview: preview,
+            previewInfo: previewInfo,
+            previewIsDecisive: decisive,
+            previewHiddenCharacters: previewHidden,
+            danger: DangerDetector.assess(toolName: toolName, toolInput: input, cwd: cwd)
         )
     }
 }
@@ -222,7 +282,7 @@ public final class KarteStore {
             sink.send(.json(HookReply.passThrough))
             return
         }
-        let card = PermissionCard.make(toolName: tool, toolInput: input.toolInput)
+        let card = PermissionCard.make(toolName: tool, toolInput: input.toolInput, cwd: input.cwd)
         enqueue(input, kind: .permission(card), sink: sink)
     }
 
@@ -416,7 +476,7 @@ public final class KarteStore {
         let id = UUID()
         let item = PendingItem(id: id, sessionID: input.sessionID,
                                projectName: sessions[input.sessionID]?.projectName ?? TextTools.projectName(cwd: input.cwd),
-                               agentType: input.agentID != nil ? (input.agentType ?? "Subagent") : nil,
+                               agentType: input.agentID != nil ? TextTools.display(input.agentType ?? "Subagent", maxChars: 40, maxLines: 1) : nil,
                                createdAt: now(), kind: kind, toolName: input.toolName ?? "?",
                                toolInput: input.toolInput, toolUseID: input.toolUseID)
         queue.append(item)

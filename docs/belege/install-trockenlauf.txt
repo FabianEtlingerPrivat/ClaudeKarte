@@ -1,0 +1,130 @@
+$ scripts/install.sh --settings .work/dryrun/settings.json   # Trockenlauf an einer Übungsdatei
+--- .work/dryrun/settings.json (vorher)
++++ .work/dryrun/settings.json (nachher)
+@@ -9,6 +9,105 @@
+             "command": "~/bin/beispiel-session-end.sh"
+           }
+         ]
++      },
++      {
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/status?t=<TOKEN>",
++            "timeout": 5
++          }
++        ]
++      }
++    ],
++    "PermissionRequest": [
++      {
++        "matcher": "*",
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/permission?t=<TOKEN>",
++            "timeout": 590
++          }
++        ]
++      }
++    ],
++    "PreToolUse": [
++      {
++        "matcher": "AskUserQuestion",
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/ask?t=<TOKEN>",
++            "timeout": 590
++          }
++        ]
++      },
++      {
++        "matcher": "*",
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/status?t=<TOKEN>",
++            "timeout": 5
++          }
++        ]
++      }
++    ],
++    "PostToolUse": [
++      {
++        "matcher": "*",
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/status?t=<TOKEN>",
++            "timeout": 5
++          }
++        ]
++      }
++    ],
++    "Notification": [
++      {
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/status?t=<TOKEN>",
++            "timeout": 5
++          }
++        ]
++      }
++    ],
++    "Stop": [
++      {
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/status?t=<TOKEN>",
++            "timeout": 5
++          }
++        ]
++      }
++    ],
++    "SessionStart": [
++      {
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/status?t=<TOKEN>",
++            "timeout": 5
++          }
++        ]
++      }
++    ],
++    "UserPromptSubmit": [
++      {
++        "hooks": [
++          {
++            "type": "http",
++            "url": "http://127.0.0.1:53210/hook/status?t=<TOKEN>",
++            "timeout": 5
++          }
++        ]
+       }
+     ]
+   }
+
+Hinweis: Die Datei wird dabei einheitlich formatiert (2 Leerzeichen Einzug); der Inhalt außerhalb der ClaudeKarte-Einträge bleibt gleich.
+Trockenlauf: nichts geschrieben. Zum Ausführen --apply anhängen.
+--- Datei unverändert? ja
+
+$ scripts/install.sh --settings .work/dryrun/settings.json --apply   (Antwort: ja)
+Hinweis: Die Datei wird dabei einheitlich formatiert (2 Leerzeichen Einzug); der Inhalt außerhalb der ClaudeKarte-Einträge bleibt gleich.
+Änderung an .work/dryrun/settings.json schreiben? Vorher wird eine Sicherung angelegt. [ja/nein] Sicherung: .work/dryrun/settings.json.claudekarte-backup-20261022-005958
+Geschrieben: .work/dryrun/settings.json
+Rückgängig machen: scripts/uninstall.sh --apply (oder die Sicherung zurückkopieren).
+--- Rechte nachher: -rw-------, Sicherungen: 1
+
+$ scripts/uninstall.sh --settings .work/dryrun/settings.json   # Trockenlauf
+   }
+
+Trockenlauf: nichts geschrieben. Zum Ausführen --apply anhängen.
+
+$ scripts/uninstall.sh --settings .work/dryrun/settings.json --apply --yes
+Sicherung: .work/dryrun/settings.json.claudekarte-backup-20261022-005958-2
+Geschrieben: .work/dryrun/settings.json
+--- Inhalt nach Deinstallation gleich dem Original? True

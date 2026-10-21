@@ -21,6 +21,7 @@ import argparse
 import difflib
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -28,9 +29,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import karte_hooks  # noqa: E402
-
-TOKEN_PLACEHOLDER = "<TOKEN-AUS-~/.claudekarte/hook-token>"
-
 
 def default_settings_path():
     return os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
@@ -44,42 +42,86 @@ def token_path():
 def read_token(path):
     """Liest das Token nur, wenn die Datei sicher ist (eigene Datei, 0600, kein Symlink)."""
     try:
-        st = os.lstat(path)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
         return None
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+    except OSError:
         raise SystemExit(f"Token-Datei ist keine normale Datei: {path}")
-    if st.st_uid != os.getuid() or (st.st_mode & 0o077):
-        raise SystemExit(f"Token-Datei hat unsichere Rechte (erwartet 0600): {path}")
-    with open(path) as f:
+    with os.fdopen(fd) as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise SystemExit(f"Token-Datei ist keine normale Datei: {path}")
+        if st.st_uid != os.getuid() or (st.st_mode & 0o077):
+            raise SystemExit(f"Token-Datei hat unsichere Rechte (erwartet 0600): {path}")
         token = f.read().strip()
     if len(token) != 64 or any(c not in "0123456789abcdef" for c in token):
         raise SystemExit(f"Token-Datei hat ein unerwartetes Format: {path}")
     return token
 
 
+def _no_duplicates(pairs):
+    keys = [k for k, _ in pairs]
+    dupes = {k for k in keys if keys.count(k) > 1}
+    if dupes:
+        raise ValueError(f"doppelte Schlüssel: {', '.join(sorted(dupes))}")
+    return dict(pairs)
+
+
+def _no_constants(name):
+    raise ValueError(f"ungültiger Wert {name}")
+
+
+def parse_strict(raw):
+    """JSON streng lesen: keine doppelten Schlüssel, kein NaN/Infinity, keine Riesenzahlen."""
+    data = json.loads(raw, object_pairs_hook=_no_duplicates, parse_constant=_no_constants)
+
+    def walk(v):
+        if isinstance(v, float) and v in (float("inf"), float("-inf")):
+            raise ValueError("Zahl außerhalb des gültigen Bereichs")
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+    walk(data)
+    return data
+
+
+def read_raw(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
 def load_settings(path):
-    if not os.path.exists(path):
+    raw = read_raw(path)
+    if raw is None:
         return {}, None
-    with open(path, encoding="utf-8") as f:
-        raw = f.read()
     if not raw.strip():
         return {}, raw
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise SystemExit(f"{path} ist kein gültiges JSON ({e}). Nichts geändert.")
+        data = parse_strict(raw)
+    except ValueError as e:
+        raise SystemExit(f"{path} ist kein eindeutig lesbares JSON ({e}). Nichts geändert.")
     if not isinstance(data, dict):
         raise SystemExit(f"{path} enthält kein JSON-Objekt. Nichts geändert.")
     return data, raw
 
 
 def render(data):
-    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    return json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 
-def mask(text, token):
-    return text.replace(token, "<TOKEN>") if token and token != TOKEN_PLACEHOLDER else text
+_TOKEN_IN_URL = re.compile(r"([?&]t=)[0-9a-f]{64}")
+
+
+def mask(text, token=None):
+    """Tokens in Hook-URLs nie anzeigen, egal ob neu, alt oder fremd."""
+    text = _TOKEN_IN_URL.sub(r"\1<TOKEN>", text)
+    return text.replace(token, "<TOKEN>") if token else text
 
 
 def diff(before, after, path, token):
@@ -90,7 +132,7 @@ def diff(before, after, path, token):
 
 
 def check_only_karte_changed(before, after, port):
-    """Sicherheitsnetz: ohne ClaudeKarte-Einträge müssen beide Fassungen gleich sein."""
+    """Sicherheitsnetz: ohne ClaudeKarte-Einträge (dieses Ports) müssen beide Fassungen gleich sein."""
     if karte_hooks.remove_karte(before, port) != karte_hooks.remove_karte(after, port):
         raise SystemExit("Abbruch: Die Änderung würde fremde Einstellungen berühren. Nichts geschrieben.")
 
@@ -148,14 +190,13 @@ def run(action, argv=None, stdin=sys.stdin, stdout=sys.stdout):
         if token is None:
             if args.apply:
                 raise SystemExit(f"Kein Token gefunden ({args.token_file}). Erst ClaudeKarte einmal starten.")
-            token = TOKEN_PLACEHOLDER
+            token = "0" * 64  # nur für die Vorschau; angezeigt wird <TOKEN>
             print(f"Hinweis: noch kein Token ({args.token_file}); die Vorschau zeigt einen Platzhalter.", file=stdout)
         after = karte_hooks.add_karte(before, args.port, token)
     else:
-        after = karte_hooks.remove_karte(before, None)
-    check_only_karte_changed(before, after, None)
+        after = karte_hooks.remove_karte(before, args.port)
+    check_only_karte_changed(before, after, args.port)
 
-    before_text = raw if raw is not None else ""
     after_text = render(after)
     if before == after:
         print("Keine Änderung nötig.", file=stdout)
@@ -175,9 +216,17 @@ def run(action, argv=None, stdin=sys.stdin, stdout=sys.stdout):
         if answer not in ("ja", "j", "yes", "y"):
             print("Abgebrochen, nichts geschrieben.", file=stdout)
             return 1
-    if raw is not None:
-        saved = backup(path, before_text)
+    # Zwischen Vorschau und Schreiben darf sich die Datei nicht geändert haben (sonst ginge etwas verloren).
+    current = read_raw(path)
+    if current != raw:
+        print("Abbruch: Die Datei wurde inzwischen geändert. Nichts geschrieben; bitte erneut ausführen.", file=stdout)
+        return 2
+    if current is not None:
+        saved = backup(path, current)
         print(f"Sicherung: {saved}", file=stdout)
+    if read_raw(path) != current:
+        print("Abbruch: Die Datei wurde während der Sicherung geändert. Nichts geschrieben.", file=stdout)
+        return 2
     write_atomic(path, after_text)
     print(f"Geschrieben: {path}", file=stdout)
     if action == "install":

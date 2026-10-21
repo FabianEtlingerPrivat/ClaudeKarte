@@ -14,6 +14,13 @@ public final class ResponseSink: @unchecked Sendable {
         self.sendImpl = send
     }
 
+    /// Ein Kanal, der die Antwort vor dem Senden umformt (z. B. signiert).
+    public static func mapping(_ base: ResponseSink, _ transform: @escaping @Sendable (HTTPResponse) -> HTTPResponse) -> ResponseSink {
+        let mapped = ResponseSink { base.send(transform($0)) }
+        base.onClientClose { mapped.clientClosed() }
+        return mapped
+    }
+
     /// Für Tests: ein Kanal, der die Antwort an eine Closure gibt.
     public static func capturing(_ handler: @escaping @Sendable (HTTPResponse) -> Void) -> ResponseSink {
         ResponseSink(send: handler)
@@ -72,15 +79,22 @@ public struct HookServerConfig: Sendable {
     public var limits: HTTPLimits
     /// Zeit, um eine vollständige Anfrage zu empfangen.
     public var readTimeout: TimeInterval
+    /// Zeit, um den Kopf der Anfrage zu empfangen (danach wird angemeldet oder abgewiesen).
+    public var headerTimeout: TimeInterval
     /// Maximale Zahl gleichzeitiger Verbindungen.
     public var maxConnections: Int
+    /// Davon höchstens so viele, die noch nicht angemeldet sind; der Rest bleibt für Claude Code frei.
+    public var maxUnauthenticated: Int
 
-    public init(port: UInt16, token: String, limits: HTTPLimits = .standard, readTimeout: TimeInterval = 10, maxConnections: Int = 64) {
+    public init(port: UInt16, token: String, limits: HTTPLimits = .standard, readTimeout: TimeInterval = 10,
+                headerTimeout: TimeInterval = 3, maxConnections: Int = 64, maxUnauthenticated: Int = 16) {
         self.port = port
         self.token = token
         self.limits = limits
         self.readTimeout = readTimeout
+        self.headerTimeout = headerTimeout
         self.maxConnections = maxConnections
+        self.maxUnauthenticated = min(maxUnauthenticated, maxConnections)
     }
 }
 
@@ -96,13 +110,17 @@ public final class HookServer: @unchecked Sendable {
     private var listener: NWListener?
     private weak var handler: HookRequestHandler?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
+    /// Verbindungen, deren Kopf noch nicht geprüft ist (älteste zuerst).
+    fileprivate var unauthenticated: [ConnectionSession] = []
     public private(set) var boundPort: UInt16 = 0
-    private var guardian: RequestGuard
+    fileprivate private(set) var guardian: RequestGuard
+    public let modAuth: ModAuth
 
     public init(config: HookServerConfig, handler: HookRequestHandler) {
         self.config = config
         self.handler = handler
-        self.guardian = RequestGuard(token: config.token, port: config.port)
+        self.modAuth = ModAuth(token: config.token)
+        self.guardian = RequestGuard(token: config.token, port: config.port, modAuth: modAuth)
     }
 
     /// Startet den Server und wartet, bis er bereit ist.
@@ -147,7 +165,7 @@ public final class HookServer: @unchecked Sendable {
         }
         self.listener = listener
         boundPort = listener.port?.rawValue ?? config.port
-        guardian = RequestGuard(token: config.token, port: boundPort)
+        guardian = RequestGuard(token: config.token, port: boundPort, modAuth: modAuth)
     }
 
     public func stop() {
@@ -170,6 +188,18 @@ public final class HookServer: @unchecked Sendable {
             send(HTTPResponse(status: 503), on: conn)
             return
         }
+        // Zu viele Verbindungen ohne geprüften Kopf: die älteste verdrängen, wenn sie schon eine
+        // Weile hängt. So kommt ein echter Aufruf von Claude Code (Kopf in Millisekunden) immer durch.
+        if unauthenticated.count >= config.maxUnauthenticated, let oldest = unauthenticated.first {
+            if Date().timeIntervalSince(oldest.createdAt) >= 0.25 {
+                oldest.evict()
+            } else {
+                // Flut ganz frischer Verbindungen: diese ablehnen (Claude Code macht dann normal weiter).
+                conn.start(queue: queue)
+                send(HTTPResponse(status: 503), on: conn)
+                return
+            }
+        }
         let id = ObjectIdentifier(conn)
         connections[id] = conn
         conn.stateUpdateHandler = { [weak self] state in
@@ -182,6 +212,7 @@ public final class HookServer: @unchecked Sendable {
         }
         conn.start(queue: queue)
         let session = ConnectionSession(server: self, connection: conn)
+        unauthenticated.append(session)
         session.begin()
     }
 
@@ -199,14 +230,8 @@ public final class HookServer: @unchecked Sendable {
                   completion: .contentProcessed { _ in conn.cancel() })
     }
 
+    /// `request` ist bereits angemeldet (der Kopf wurde in `ConnectionSession` geprüft).
     fileprivate func dispatch(_ request: HTTPRequest, conn: NWConnection) {
-        switch guardian.check(request) {
-        case .rejected(let response):
-            send(response, on: conn)
-            return
-        case .allowed:
-            break
-        }
         let sink = ResponseSink { [weak self] response in
             guard let self else { conn.cancel(); return }
             self.queue.async { self.send(response, on: conn) }
@@ -236,12 +261,15 @@ public final class HookServer: @unchecked Sendable {
 }
 
 /// Liest eine Anfrage von einer Verbindung, mit Zeitlimit.
-private final class ConnectionSession: @unchecked Sendable {
+fileprivate final class ConnectionSession: @unchecked Sendable {
     private let server: HookServer
     private let conn: NWConnection
     private var parser: HTTPRequestParser
     private var timer: DispatchSourceTimer?
+    private var headTimer: DispatchSourceTimer?
     private var finished = false
+    private var counted = true
+    let createdAt = Date()
 
     init(server: HookServer, connection: NWConnection) {
         self.server = server
@@ -254,12 +282,35 @@ private final class ConnectionSession: @unchecked Sendable {
         t.schedule(deadline: .now() + server.config.readTimeout)
         t.setEventHandler { [self] in
             guard !finished else { return }
-            finished = true
+            finish()
             server.send(HTTPResponse(status: 408), on: conn)
         }
         t.resume()
         timer = t
+        let h = DispatchSource.makeTimerSource(queue: server.queueForSessions)
+        h.schedule(deadline: .now() + server.config.headerTimeout)
+        h.setEventHandler { [self] in
+            guard !finished, parser.headRequest == nil else { return }
+            finish()
+            server.send(HTTPResponse(status: 408), on: conn)
+        }
+        h.resume()
+        headTimer = h
         readMore()
+    }
+
+    /// Nicht mehr als „unangemeldet" zählen (Kopf geprüft oder Verbindung vorbei).
+    private func uncount() {
+        guard counted else { return }
+        counted = false
+        server.unauthenticated.removeAll { $0 === self }
+    }
+
+    /// Verdrängt diese (unangemeldete) Verbindung.
+    func evict() {
+        guard !finished else { return }
+        finish()
+        server.send(HTTPResponse(status: 503), on: conn)
     }
 
     private func readMore() {
@@ -267,7 +318,25 @@ private final class ConnectionSession: @unchecked Sendable {
             guard !finished else { return }
             if let data, !data.isEmpty {
                 do throws(HTTPParseError) {
-                    if let request = try parser.feed(data) {
+                    let request = try parser.feed(data)
+                    if counted, let head = parser.headRequest {
+                        // Anmeldung prüfen, bevor der Body gepuffert wird.
+                        headTimer?.cancel()
+                        headTimer = nil
+                        if case .rejected(let response) = server.guardian.check(head) {
+                            finish()
+                            server.send(response, on: conn)
+                            return
+                        }
+                        uncount()
+                    }
+                    if let request {
+                        guard !counted else {
+                            // Kann nicht vorkommen: der Kopf wird immer vor dem Body geprüft.
+                            finish()
+                            server.send(.unauthorized, on: conn)
+                            return
+                        }
                         finish()
                         server.dispatch(request, conn: conn)
                         return
@@ -291,6 +360,9 @@ private final class ConnectionSession: @unchecked Sendable {
         finished = true
         timer?.cancel()
         timer = nil
+        headTimer?.cancel()
+        headTimer = nil
+        uncount()
     }
 }
 

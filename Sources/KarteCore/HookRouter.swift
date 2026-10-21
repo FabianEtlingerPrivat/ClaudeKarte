@@ -11,6 +11,8 @@ import Foundation
 public final class HookRouter: HookRequestHandler, @unchecked Sendable {
     private let store: KarteStore
     public let testAPIEnabled: Bool
+    /// Signiert Nachrichten an den Mod (vom Server übernommen).
+    public var modAuth: ModAuth?
 
     public init(store: KarteStore, testAPIEnabled: Bool = false) {
         self.store = store
@@ -66,7 +68,19 @@ public final class HookRouter: HookRequestHandler, @unchecked Sendable {
         }
         let seconds = Int(request.query["wait"] ?? "") ?? 25
         let wait = Duration.seconds(max(0, min(seconds, 25)))
-        onMain { $0.pollMessage(sessionID: session, wait: wait, sink: sink) }
+        var target = sink
+        if let nonce = request.query["n"], let modAuth {
+            // Challenge-Response: die Antwort trägt eine Signatur, die nur mit dem Token entsteht.
+            target = ResponseSink.mapping(sink) { response in
+                guard response.status == 200,
+                      let body = try? JSONDecoder().decode(JSONValue.self, from: response.body),
+                      let text = body["text"]?.stringValue else { return response }
+                let sig = modAuth.sign(text: text, nonce: nonce, session: session)
+                return .json(HookReply.encode(["text": .string(text), "sig": .string(sig)]))
+            }
+        }
+        let finalSink = target
+        onMain { $0.pollMessage(sessionID: session, wait: wait, sink: finalSink) }
     }
 
     /// Reihenfolge bleibt erhalten (FIFO über die Main-Queue).

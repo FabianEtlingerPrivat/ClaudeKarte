@@ -6,6 +6,7 @@ Installations-Skript benutzt. ClaudeKarte-Einträge erkennt man an der URL
 """
 
 import copy
+import re
 
 DEFAULT_PORT = 53210
 
@@ -41,18 +42,22 @@ def karte_hooks(port, token):
     return hooks
 
 
-def is_karte_hook(hook, port=None):
+# Genau die URLs, die ClaudeKarte selbst einträgt (Port, Weg und 64-stelliges Hex-Token).
+_KARTE_URL = re.compile(r"^http://127\.0\.0\.1:(\d{1,5})/hook/(permission|ask|status)\?t=[0-9a-f]{64}$")
+
+
+def is_karte_hook(hook, port=DEFAULT_PORT):
+    """True nur für Hooks, die genau wie ClaudeKarte-Einträge aussehen (fremde HTTP-Hooks nie)."""
     if not isinstance(hook, dict) or hook.get("type") != "http":
         return False
     url = hook.get("url")
     if not isinstance(url, str):
         return False
-    if port is not None:
-        return url.startswith(base_url(port))
-    return url.startswith("http://127.0.0.1:") and "/hook/" in url and "?t=" in url
+    m = _KARTE_URL.match(url)
+    return bool(m) and (port is None or int(m.group(1)) == int(port))
 
 
-def remove_karte(settings, port=None):
+def remove_karte(settings, port=DEFAULT_PORT):
     """Entfernt alle ClaudeKarte-Hooks; fremde Hooks bleiben unverändert."""
     result = copy.deepcopy(settings)
     hooks = result.get("hooks")

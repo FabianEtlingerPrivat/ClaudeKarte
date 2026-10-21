@@ -5,6 +5,7 @@ Panel-Rahmen: (481.0, 356.0, 508.0, 600.0)
 03-frage-text: Karte (Pixel) (56.0, 0.0, 903.0, 759.0), Bild 1016x1200
 04-gefahr: Karte (Pixel) (56.0, 0.0, 903.0, 429.0), Bild 1016x1200
 05-fertig: Karte (Pixel) (56.0, 0.0, 903.0, 325.0), Bild 1016x1200
-06-warteschlange: Karte (Pixel) (56.0, 0.0, 903.0, 413.0), Bild 1016x1200
+06-warteschlange: Karte (Pixel) (56.0, 0.0, 903.0, 527.0), Bild 1016x1200
 07-sitzungen: Karte (Pixel) (56.0, 0.0, 903.0, 459.0), Bild 1016x1200
+08-lang: Karte (Pixel) (56.0, 0.0, 903.0, 773.0), Bild 1016x1200
 99-eingeklappt: Karte (Pixel) (342.0, 0.0, 333.0, 55.0)

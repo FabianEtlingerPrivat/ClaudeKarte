@@ -7,12 +7,14 @@ enum CardDisplay: Equatable {
     case pending(PendingItem, index: Int, total: Int)
     case finished(FinishedCard, modConnected: Bool)
     case overview([SessionInfo], now: Date)
+    case notice(Notice)
 
     var key: String {
         switch self {
         case .pending(let item, _, _): "p-\(item.id)"
         case .finished(let card, _): "f-\(card.id)"
         case .overview: "overview"
+        case .notice(let n): "n-\(n.title)"
         }
     }
 }
@@ -22,6 +24,13 @@ enum CardDisplay: Equatable {
 @Observable
 final class PresentationState {
     var showOverview = false
+    var notice: Notice?
+}
+
+/// Wichtiger Hinweis der App selbst (bleibt stehen, bis er geschlossen wird).
+struct Notice: Equatable {
+    var title: String
+    var message: String
 }
 
 /// Kurzlebiger Zustand der Bedienung (Auswahl, eigener Text). Wird je Karte zurückgesetzt.
@@ -37,10 +46,14 @@ final class CardUIState {
     var replyText = ""
     var isHovering = false
     var isEditing = false
+    /// Wann die aktuelle Karte erschienen ist (Klicksperre).
+    var shownAt = Date.distantPast
+    static let clickLock: TimeInterval = 0.5
 
     func reset(for key: String) {
         guard key != itemKey else { return }
         itemKey = key
+        shownAt = Date()
         page = 0
         selections = [:]
         customText = [:]
@@ -61,6 +74,7 @@ struct CardActions {
     var dismissFinished: () -> Void
     var reply: (String, String) -> Void
     var closeOverview: () -> Void
+    var closeNotice: () -> Void
 }
 
 /// Geometrie, die die Ansicht braucht.
@@ -165,6 +179,8 @@ struct CardContent: View {
             FinishedView(card: card, modConnected: modConnected, ui: ui, actions: actions, ns: ns)
         case .overview(let sessions, let now):
             OverviewView(sessions: sessions, now: now, actions: actions)
+        case .notice(let notice):
+            NoticeView(notice: notice, actions: actions)
         }
     }
 }
@@ -299,6 +315,8 @@ struct PermissionView: View {
     let card: PermissionCard
     let actions: CardActions
 
+    static let red = Color(red: 0.92, green: 0.22, blue: 0.2)
+
     var icon: String {
         switch card.toolName {
         case "Bash": "terminal.fill"
@@ -323,25 +341,41 @@ struct PermissionView: View {
                     Text("Gefährlich · \(reason)")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(Color(red: 0.92, green: 0.22, blue: 0.2)))
+                        .background(Capsule().fill(Self.red))
                 }
             }
-            Text(card.summary)
-                .font(.system(size: 12.5, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.92))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(danger ? Color(red: 0.35, green: 0.05, blue: 0.05) : Color.white.opacity(0.08)))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(danger ? Color(red: 0.92, green: 0.22, blue: 0.2) : .clear, lineWidth: 1))
+            summaryBox(danger: danger)
+            if card.isLong || card.hiddenCharacters > 0 {
+                Label(card.hiddenCharacters > 0
+                      ? "Gekürzt: \(card.hiddenCharacters) Zeichen nicht angezeigt. Erlauben nur per Gedrückthalten."
+                      : "Langer Inhalt: bitte ganz lesen (rollen). Erlauben nur per Gedrückthalten.",
+                      systemImage: "eye.trianglebadge.exclamationmark")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color(red: 1, green: 0.62, blue: 0.2))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let preview = card.preview {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(preview)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let info = card.previewInfo {
+                        Text(card.previewHiddenCharacters > 0 ? "\(info) · Ausschnitt" : info)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.05)))
+            }
             if let detail = card.detail {
-                Text(detail)
+                (Text("Claudes Beschreibung: ").foregroundStyle(.white.opacity(0.4)) + Text(detail).foregroundStyle(.white.opacity(0.6)))
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
@@ -351,7 +385,7 @@ struct PermissionView: View {
                 Spacer()
                 Button("Ablehnen") { actions.deny(item.id) }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
-                if danger {
+                if card.requiresHold {
                     HoldToConfirmButton(title: "Halten zum Erlauben", duration: 1.2) { actions.allow(item.id) }
                 } else {
                     Button("Erlauben") { actions.allow(item.id) }
@@ -360,6 +394,30 @@ struct PermissionView: View {
             }
             .padding(.top, 2)
         }
+    }
+
+    @ViewBuilder
+    private func summaryBox(danger: Bool) -> some View {
+        let text = Text(card.summary)
+            .font(.system(size: 12.5, design: .monospaced))
+            .foregroundStyle(.white.opacity(0.92))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if card.isLong {
+                ScrollView(.vertical) {
+                    text.fixedSize(horizontal: false, vertical: true).padding(10)
+                }
+                .scrollIndicators(.visible)
+                .frame(height: 170)
+            } else {
+                text.lineLimit(PermissionCard.visibleLines).fixedSize(horizontal: false, vertical: true).padding(10)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(danger ? Color(red: 0.35, green: 0.05, blue: 0.05) : Color.white.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(danger ? Self.red : .clear, lineWidth: 1))
     }
 }
 
@@ -678,6 +736,39 @@ struct OverviewView: View {
                 Text("+ \(sessions.count - 5) weitere")
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
             }
+        }
+    }
+}
+
+// MARK: - Hinweis
+
+struct NoticeView: View {
+    let notice: Notice
+    let actions: CardActions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(StatusTone.waiting.color)
+                Text(notice.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Button { actions.closeNotice() } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+            }
+            Text(notice.message)
+                .font(.system(size: 12.5))
+                .foregroundStyle(.white.opacity(0.8))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

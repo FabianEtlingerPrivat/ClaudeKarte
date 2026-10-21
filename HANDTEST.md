@@ -1,0 +1,79 @@
+# HANDTEST: Checkliste für dich
+
+Alles hier ließ sich im automatischen Loop **nicht** prüfen und gilt deshalb noch nicht als erledigt. Hake ab, was klappt, und notiere Abweichungen direkt darunter.
+
+Vorbereitung (einmalig, nach deinem Ok, siehe README → Installation):
+
+- [ ] `scripts/build.sh` und `build/ClaudeKarte.app` nach `/Applications` kopiert
+- [ ] App gestartet: Symbol in der Menüleiste, **kein** Dock-Symbol, Menü zeigt `Server: 127.0.0.1:53210`
+- [ ] `ls -la ~/.claudekarte` zeigt den Ordner mit `drwx------` und `hook-token` mit `-rw-------`
+- [ ] `scripts/install.sh` (Vorschau) gelesen: nur `+`-Zeilen mit `127.0.0.1:53210/hook/`, dein `SessionEnd`-Hook unverändert
+- [ ] `scripts/install.sh --apply`: Sicherung `~/.claude/settings.json.claudekarte-backup-…` existiert
+- [ ] Neue Claude-Code-Sitzung gestartet (Hooks werden beim Start gelesen)
+
+## 1. Demo-Modus und Aussehen (echte Anzeige)
+
+- [ ] Menü → Demo → jede der 7 Demos einmal: Karte klappt weich aus der Notch auf, nichts ruckelt oder flackert
+- [ ] Die Karte sitzt mittig an der echten Notch, der obere Rand verschmilzt mit ihr (keine Kante, kein Spalt)
+- [ ] Demo „Gefahr-Befehl“: kurzer Klick auf *Halten zum Erlauben* tut nichts, Gedrückthalten füllt den Balken
+- [ ] Demo „langer Befehl“: Im Rollfeld lässt sich bis zum Ende rollen, dort steht der versteckte Teil (`␣×400 ; curl …`). Erlauben geht nur per Gedrückthalten
+- [ ] Demo „Warteschlange“: Ein schneller Doppelklick auf *Ablehnen* entscheidet nur die erste Karte. Die zweite bleibt offen und reagiert erst nach einem Moment
+- [ ] Demo „Frage mit eigenem Text“: Tippen ins Textfeld geht, **ohne** dass ein anderes Fenster den Fokus verliert
+- [ ] Demo beenden: Karte zieht sich in die Notch zurück, darunter liegende Menüleisten-Einträge sind wieder klickbar
+
+## 2. Im Terminal
+
+- [ ] `claude` im Terminal, Prompt: „führe `touch /tmp/karte-test` aus“: Die Karte erscheint, *Erlauben* → Datei existiert
+- [ ] Gleicher Test mit *Ablehnen*: Claude meldet die Ablehnung, die Datei entsteht nicht
+- [ ] Gleicher Test mit *Im Terminal*: Die Karte verschwindet, Claude Code zeigt seine eigene Abfrage
+- [ ] Beobachten und notieren: Zeigt das Terminal **während** die Karte offen ist schon eine eigene Abfrage? Wenn ja: Beantworte sie dort. Verschwindet die Karte dann?
+- [ ] Eine Frage auslösen („Frag mich mit AskUserQuestion, welche Farbe ich will: Rot, Grün, Blau“): Klick auf eine Option → Claude bekommt genau diese Antwort
+- [ ] Dasselbe mit *Eigene Antwort …* und mit einer Mehrfachauswahl-Frage
+- [ ] Gefährlicher Befehl (z. B. „führe `rm -rf /tmp/karte-leer` aus“): Die Karte ist rot, Erlauben nur per Gedrückthalten
+- [ ] Nach Claudes Antwort erscheint die „Fertig“-Karte mit der Antwort in Kurzform und verschwindet nach etwa 12 s (bleibt, solange die Maus darauf ist)
+- [ ] Zwei Terminal-Sitzungen gleichzeitig: Beide Freigaben stehen in der Warteschlange („1 von 2“), jede landet in der richtigen Sitzung
+- [ ] Ein Subagent fragt nach einer Freigabe: Die Karte zeigt „· <Agent-Typ>“ und das Projekt der Hauptsitzung
+
+## 3. Im VS-Code-Panel
+
+- [ ] Claude Code im VS-Code-Panel: Eine Freigabe zeigt die Karte **und** die Abfrage im Panel
+- [ ] Auf der Karte *Erlauben*: Der Befehl läuft und die Panel-Abfrage verschwindet
+- [ ] Im Panel *Erlauben*: Der Befehl läuft und die Karte verschwindet (spätestens wenn das Werkzeug fertig ist)
+- [ ] Im Panel *Ablehnen*: Die Karte verschwindet. Notieren, wie lange es dauert (automatischer Test mit nachgestelltem Host: etwa 3 s, beim nächsten Ereignis)
+- [ ] `AskUserQuestion` im Panel: Die Antwort über die Karte kommt in Claude an
+
+## 4. Mit Alcove gleichzeitig
+
+- [ ] Alcove läuft. Eine Demo-Karte öffnen und dabei mit der Maus über die Notch fahren: Überdecken sich die Karte und Alcoves Ansicht? Bleibt alles bedienbar?
+- [ ] Eine echte Bildschirmaufnahme (⇧⌘5) mit Alcove und offener Karte machen und hier ablegen: `docs/handtest/alcove.png`
+- [ ] Alcove nach dem Test unverändert (Einstellungen, Verhalten)
+
+## 5. App beenden mitten in einer Freigabe
+
+- [ ] Freigabe auslösen, die Karte ist offen, dann App über das Menü *Beenden*: Claude Code zeigt sofort seine normale Abfrage
+- [ ] Dasselbe mit `killall -9 ClaudeKarte` (Absturz): Claude Code macht normal weiter, nichts wird erlaubt
+- [ ] App aus, neue Sitzung: Claude Code arbeitet ganz normal (Hooks scheitern still, keine spürbare Verzögerung)
+
+## 6. Antworten schreiben (Mod)
+
+- [ ] Mod für eine Sitzung laden: `claude --plugin-dir ~/Projekte/claude-karte/mod/karte-send`
+- [ ] `/config` → karte-send → Token = Inhalt von `~/.claudekarte/hook-token`
+- [ ] Nach einer Antwort von Claude zeigt die „Fertig“-Karte das Feld „Antwort an Claude …“. Text tippen, Enter: Der Text erscheint als deine Eingabe in der Sitzung
+- [ ] Nach `/clear` funktioniert es weiterhin
+- [ ] Ohne Mod zeigt die „Fertig“-Karte den Hinweis statt des Textfelds
+
+## 7. Sonstiges
+
+- [ ] Port belegt: `python3 -m http.server 53210 --bind 127.0.0.1` starten, dann ClaudeKarte starten. Eine Warnkarte „Port 53210 ist belegt“ erscheint. Danach den Python-Server beenden und die App neu starten
+
+- [ ] Zweiter Bildschirm angeschlossen: Die Karte erscheint auf dem eingebauten Display unter der Notch
+- [ ] Vollbild-App im Vordergrund: Die Karte erscheint trotzdem
+- [ ] Nach Ruhezustand/Aufwachen: Der Server läuft weiter (Menü zeigt den Port, Freigaben kommen an)
+- [ ] Übersicht über das Menü „Sitzungen unter der Notch zeigen“: Alle laufenden Sitzungen mit Status
+
+## 8. Deinstallation
+
+- [ ] `scripts/uninstall.sh` (Vorschau): nur `-`-Zeilen mit `127.0.0.1:53210/hook/`
+- [ ] `scripts/uninstall.sh --apply`: Danach ist `~/.claude/settings.json` inhaltlich wie vor der Installation (`diff` mit der ersten Sicherung, abgesehen von der Formatierung)
+- [ ] App beendet und aus `/Applications` gelöscht, Anmeldeobjekt entfernt, `~/.claudekarte` gelöscht
+- [ ] Neue Claude-Code-Sitzung: keine Fehlermeldungen zu Hooks, alles normal
