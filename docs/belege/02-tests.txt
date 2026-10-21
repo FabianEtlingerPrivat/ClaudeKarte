@@ -1,0 +1,53 @@
+# 2026-10-22 01:49:08 · Commit 082c2c7 · xcodebuild test -scheme ClaudeKarte-Package
+Exit-Code: 0
+✔ Suite "HTTP-Parser" passed after 0.049 seconds.
+✔ Suite "Review-Befunde, dritte Runde" passed after 0.049 seconds.
+✔ Suite "Anzeigetext" passed after 0.049 seconds.
+✔ Suite "Notch-Geometrie" passed after 0.049 seconds.
+✔ Suite "Gefahr-Erkennung" passed after 0.049 seconds.
+✔ Suite "Header- und Token-Prüfung" passed after 0.049 seconds.
+✔ Suite "Review-Befunde, zweite Runde" passed after 0.050 seconds.
+✔ Suite "Token-Datei" passed after 0.051 seconds.
+✔ Suite "Status mehrerer Sitzungen" passed after 0.052 seconds.
+✔ Suite "Hook-JSON" passed after 0.052 seconds.
+✔ Suite "Review-Befunde: Anzeige und Gefahr" passed after 0.052 seconds.
+✔ Suite "Review-Befunde, vierte Runde" passed after 0.185 seconds.
+✔ Suite "Router über echten Server" passed after 0.333 seconds.
+✔ Suite "Server" passed after 0.457 seconds.
+✔ Suite "Zustand" passed after 0.523 seconds.
+✔ Suite "Review-Befunde: Server, Token, Mod-Anmeldung" passed after 1.613 seconds.
+✔ Test run with 128 tests in 16 suites passed after 1.614 seconds.
+** TEST SUCCEEDED **
+
+# 2026-10-22 01:49:24 · Commit 082c2c7 · python3 -m unittest discover -s Tests/scripts -v
+test_review_s4_concurrent_change_aborts (test_settings_tool.ConcurrencyTests.test_review_s4_concurrent_change_aborts) ... ok
+test_dry_run_without_token_uses_placeholder (test_settings_tool.DryRunTests.test_dry_run_without_token_uses_placeholder) ... ok
+test_dry_run_writes_nothing (test_settings_tool.DryRunTests.test_dry_run_writes_nothing) ... ok
+test_apply_without_token_fails (test_settings_tool.InstallTests.test_apply_without_token_fails) ... ok
+test_backup_is_created_with_0600 (test_settings_tool.InstallTests.test_backup_is_created_with_0600) ... ok
+test_insecure_token_file_is_refused (test_settings_tool.InstallTests.test_insecure_token_file_is_refused) ... ok
+test_install_adds_only_karte_and_keeps_foreign_hooks (test_settings_tool.InstallTests.test_install_adds_only_karte_and_keeps_foreign_hooks) ... ok
+test_install_is_idempotent (test_settings_tool.InstallTests.test_install_is_idempotent) ... ok
+test_invalid_json_is_not_touched (test_settings_tool.InstallTests.test_invalid_json_is_not_touched) ... ok
+test_missing_settings_file_is_created (test_settings_tool.InstallTests.test_missing_settings_file_is_created) ... ok
+test_refusal_writes_nothing (test_settings_tool.InstallTests.test_refusal_writes_nothing) ... ok
+test_settings_file_becomes_0600 (test_settings_tool.InstallTests.test_settings_file_becomes_0600) ... ok
+test_symlinked_settings_keeps_link (test_settings_tool.InstallTests.test_symlinked_settings_keeps_link) ... ok
+test_review_h4_symlinked_token_refused (test_settings_tool.StrictJSONTests.test_review_h4_symlinked_token_refused) ... ok
+test_review_s11_duplicate_keys_abort (test_settings_tool.StrictJSONTests.test_review_s11_duplicate_keys_abort) ... ok
+test_review_s11_infinity_aborts (test_settings_tool.StrictJSONTests.test_review_s11_infinity_aborts) ... ok
+test_foreign_http_hooks_are_not_removed (test_settings_tool.UninstallTests.test_foreign_http_hooks_are_not_removed) ... ok
+test_mixed_group_keeps_foreign_hook (test_settings_tool.UninstallTests.test_mixed_group_keeps_foreign_hook) ... ok
+test_review_s3_other_port_is_left_alone (test_settings_tool.UninstallTests.test_review_s3_other_port_is_left_alone) ... ok
+test_review_s3_similar_foreign_hook_survives_uninstall (test_settings_tool.UninstallTests.test_review_s3_similar_foreign_hook_survives_uninstall) ... ok
+test_review_s8_old_token_masked_on_reinstall (test_settings_tool.UninstallTests.test_review_s8_old_token_masked_on_reinstall) ... ok
+test_review_s8_uninstall_preview_masks_token (test_settings_tool.UninstallTests.test_review_s8_uninstall_preview_masks_token) ... ok
+test_uninstall_dry_run (test_settings_tool.UninstallTests.test_uninstall_dry_run) ... ok
+test_uninstall_restores_original (test_settings_tool.UninstallTests.test_uninstall_restores_original) ... ok
+test_uninstall_without_karte_changes_nothing (test_settings_tool.UninstallTests.test_uninstall_without_karte_changes_nothing) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 0.019s
+
+OK
+Exit-Code: 0

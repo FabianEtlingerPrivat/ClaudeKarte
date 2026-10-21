@@ -1,0 +1,43 @@
+# 2026-10-22 01:49:29 · Commit 082c2c7 · scripts/e2e.py
+[01:49:29] claude: 2.1.306 (Claude Code), Modell: haiku
+[01:49:30] App gestartet: READY port=53297 testAPI=true (PID 28858)
+[01:49:30] Settings: /Users/fabianetlinger/Projekte/claude-karte/.work/e2e/settings.json
+[01:49:36]   Karte gesehen: {"danger": null, "id": "2293738E-8709-49BB-A87F-47C214446939", "kind": "permission", "session_id": "95fc12db-36be-4420-8376-d6194153a19e", "summary": "touch allow_e2e.txt", "tool": "Bash"}; Klick-Status: 200
+[01:49:36]   claude rc=0 Zeit=5.6s Antwort='I ran `touch allow_e2e.txt`. It completed with no output and no error, so the file should now exist in `/Users/fabianetlinger/Projekte/claude-karte/.work/e2e/proj-allow`.'
+[01:49:36] OK   Erlauben führt den Befehl aus: Karte=ja, Datei allow_e2e.txt existiert=True
+[01:49:40]   Karte gesehen: {"danger": null, "id": "C5B8367A-0C83-4E62-9536-2EF1841E5027", "kind": "permission", "session_id": "09ce0795-3cd9-485e-9010-39dcaca31f04", "summary": "touch deny_e2e.txt", "tool": "Bash"}; Klick-Status: 200
+[01:49:40]   claude rc=0 Zeit=4.6s Antwort='DENIED'
+[01:49:40] OK   Ablehnen führt den Befehl nicht aus: Karte=ja, Datei deny_e2e.txt existiert=False, Antwort='DENIED'
+[01:49:44]   Karte gesehen: {"id": "CCFC6D49-66F3-4E74-BEB4-ACBC8FED9DED", "kind": "question", "questions": [{"multiSelect": false, "options": ["Rot", "Grün", "Blau"], "question": "Welche Farbe?"}], "session_id": "327b83ee-1330-4392-a489-3585be430b3d"}; Klick-Status: 200
+[01:49:44]   claude rc=0 Zeit=4.1s Antwort='Grün'
+[01:49:44]   Fertig-Karte der App: {"session_id": "327b83ee-1330-4392-a489-3585be430b3d", "summary": "Grün"}
+[01:49:44]   Aufrufe des Test-Hosts: keine
+[01:49:44] OK   AskUserQuestion mit Option: Optionen=['Rot', 'Grün', 'Blau'], gewählt='Grün', Claude meldet='Grün'
+[01:49:44] OK   AskUserQuestion mit Option: Stop-Hook liefert Fertig-Karte: Fertig-Karte='Grün'
+[01:49:49]   Karte gesehen: {"id": "20BF7552-9990-4841-8445-DB758DCE3016", "kind": "question", "questions": [{"multiSelect": false, "options": ["Rot", "Grün", "Blau"], "question": "Welche Farbe?"}], "session_id": "d71e5712-b5d5-42db-a34d-9b8eb91b92b8"}; Klick-Status: 200
+[01:49:49]   claude rc=0 Zeit=4.2s Antwort='Türkis mit Sternchen'
+[01:49:49]   Fertig-Karte der App: {"session_id": "d71e5712-b5d5-42db-a34d-9b8eb91b92b8", "summary": "Türkis mit Sternchen"}
+[01:49:49]   Aufrufe des Test-Hosts: keine
+[01:49:49] OK   AskUserQuestion mit eigenem Text: Optionen=['Rot', 'Grün', 'Blau'], gewählt='Türkis mit Sternchen', Claude meldet='Türkis mit Sternchen'
+[01:49:49] OK   AskUserQuestion mit eigenem Text: Stop-Hook liefert Fertig-Karte: Fertig-Karte='Türkis mit Sternchen'
+[01:49:53]   Karte gesehen: {"id": "1304B2FF-ECFC-4892-A65B-57AB38F703EF", "kind": "question", "questions": [{"multiSelect": true, "options": ["Rot", "Grün", "Blau"], "question": "Welche Extras?"}], "session_id": "5e724a6a-a770-45dd-b059-3b2c75d78855"}; Klick-Status: 200
+[01:49:53]   claude rc=0 Zeit=4.1s Antwort='Rot, Blau'
+[01:49:53] OK   AskUserQuestion mit Mehrfachauswahl: multiSelect=True, gewählt='Rot, Blau', Claude meldet='Rot, Blau'
+[01:49:58]   Karte zuerst: rc=0 Zeit=4.8s Datei=True Host-Aufrufe={"called": "Bash", "time": 1792626595.376704}
+[01:49:58] OK   Mit Host: Karte entscheidet zuerst: Erlauben auf der Karte, Datei=True, Dauer 5s (Host hätte erst nach 60 s abgelehnt)
+[01:50:04]   Host zuerst: rc=0 Zeit=6.2s Datei=False Host-Aufrufe={"called": "Bash", "time": 1792626600.4118872} Karte={'id': '49D594EA-1CA6-492B-8379-1D2F3A64D0FC', 't_seen': 1792626600.525394, 't_gone': 1792626603.672418, 'resolution': 'passedThrough:sessionMovedOn', 'done': True}
+[01:50:04] OK   Mit Host: Host entscheidet zuerst, Karte verschwindet: Karte erschien und verschwand ohne Klick (passedThrough:sessionMovedOn), Datei=False, Dauer 6s
+[01:50:10]   höchstens gleichzeitig offen: 2, Sitzungen: 2, Entscheidungen: [('a', 'allow', 200), ('b', 'deny', 200)]
+[01:50:10] OK   Zwei Sitzungen gleichzeitig: 2 Karten gleichzeitig=True, A erlaubt -> Datei=True, B abgelehnt -> Datei=False
+[01:50:52]   Antwort aus der Karte gesendet: {'session': '11b6ccde-30c6-4d87-9777-a05d60f6ad2b', 'status': 200}; Ergebnisse der Züge: ['SCHLAF FERTIG', 'BANANE']
+[01:50:52] OK   Antworten schreiben über den Mod: Mod verbunden und Text zugestellt (Status 200), Züge: ['SCHLAF FERTIG', 'BANANE']
+[01:50:54] App beendet mit Signal 9
+[01:50:56]   claude rc=0 Zeit=3.7s Antwort='DENIED' Ablehnungen=[{'tool_name': 'Bash', 'tool_use_id': 'toolu_01LsgHjdBu6XZm1PwG55a5N9', 'tool_input': {'command': 'touch crash_e2e.txt', 'description': 'Create empty file crash_e2e.txt'}}]
+[01:50:56] OK   App-Absturz mitten in der Freigabe: App per SIGKILL beendet während Karte offen; Datei existiert=False; claude endete nach 4s
+[01:51:05]   ohne Hooks: rc=0 Zeit=4.8s Datei=False Ablehnungen=1
+[01:51:05]   App aus:    rc=0 Zeit=4.4s Datei=False Ablehnungen=1
+[01:51:05] OK   App aus = normales Verhalten (Freigabe nötig): ohne Hooks: Datei=False, Ablehnung=True; App aus: Datei=False, Ablehnung=True
+[01:51:09]   App aus, Befehl vorab erlaubt: rc=0 Zeit=3.9s Datei=True
+[01:51:09] OK   App aus blockiert nichts: vorab erlaubter Befehl lief: Datei=True
+[01:51:09] ERGEBNIS: 14/14 bestanden
+Exit-Code: 0

@@ -1,4 +1,22 @@
-$ scripts/install.sh --settings .work/dryrun/settings.json   # Trockenlauf an einer Übungsdatei
+# 2026-10-22 01:52:05 · Commit 082c2c7 · Übungsdatei .work/dryrun/settings.json (nicht ~/.claude/settings.json)
+$ cat .work/dryrun/settings.json   # Ausgangslage mit eigenem SessionEnd-Hook
+{
+  "model": "opus",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/bin/beispiel-session-end.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+$ scripts/install.sh --settings .work/dryrun/settings.json   # Trockenlauf
 --- .work/dryrun/settings.json (vorher)
 +++ .work/dryrun/settings.json (nachher)
 @@ -9,6 +9,105 @@
@@ -108,23 +126,36 @@ $ scripts/install.sh --settings .work/dryrun/settings.json   # Trockenlauf an ei
      ]
    }
 
-Hinweis: Die Datei wird dabei einheitlich formatiert (2 Leerzeichen Einzug); der Inhalt außerhalb der ClaudeKarte-Einträge bleibt gleich.
 Trockenlauf: nichts geschrieben. Zum Ausführen --apply anhängen.
+Exit-Code: 0
 --- Datei unverändert? ja
 
-$ scripts/install.sh --settings .work/dryrun/settings.json --apply   (Antwort: ja)
-Hinweis: Die Datei wird dabei einheitlich formatiert (2 Leerzeichen Einzug); der Inhalt außerhalb der ClaudeKarte-Einträge bleibt gleich.
-Änderung an .work/dryrun/settings.json schreiben? Vorher wird eine Sicherung angelegt. [ja/nein] Sicherung: .work/dryrun/settings.json.claudekarte-backup-20261022-005958
+$ echo ja | scripts/install.sh --settings .work/dryrun/settings.json --apply
+
+Änderung an .work/dryrun/settings.json schreiben? Vorher wird eine Sicherung angelegt. [ja/nein] Sicherung: .work/dryrun/settings.json.claudekarte-backup-20261022-015206
 Geschrieben: .work/dryrun/settings.json
 Rückgängig machen: scripts/uninstall.sh --apply (oder die Sicherung zurückkopieren).
---- Rechte nachher: -rw-------, Sicherungen: 1
+Exit-Code: 0
+--- Rechte nachher: -rw-------; Sicherungen: 1 mit Rechten -rw-------
+--- eigener SessionEnd-Hook noch da? True
 
 $ scripts/uninstall.sh --settings .work/dryrun/settings.json   # Trockenlauf
+-        "hooks": [
+-          {
+-            "type": "http",
+-            "url": "http://127.0.0.1:53210/hook/status?t=<TOKEN>",
+-            "timeout": 5
+-          }
+-        ]
+       }
+     ]
    }
 
 Trockenlauf: nichts geschrieben. Zum Ausführen --apply anhängen.
+Exit-Code: 0
 
 $ scripts/uninstall.sh --settings .work/dryrun/settings.json --apply --yes
-Sicherung: .work/dryrun/settings.json.claudekarte-backup-20261022-005958-2
+Sicherung: .work/dryrun/settings.json.claudekarte-backup-20261022-015206-2
 Geschrieben: .work/dryrun/settings.json
+Exit-Code: 0
 --- Inhalt nach Deinstallation gleich dem Original? True

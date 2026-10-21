@@ -49,7 +49,7 @@ Neu war **S18** (niedrig): Die Pipe-Regex hatte quadratische Laufzeit, bis 20 s.
 - `"|"`×19 999: 20,5 s → 0,019 s
 - gegen die laufende App: 19,5 s → 0,01 s
 
-Der letzte Heuristik-Hinweis des Reviewers (Pipe in `(sh)`, `{ sh; }`, `|&`, `xargs sh`) ist zusätzlich in Commit „S7-Rest“ nach 73e336d umgesetzt und mit Tests belegt.
+Der letzte Heuristik-Hinweis des Reviewers (Pipe in `(sh)`, `{ sh; }`, `|&`, `xargs sh`) ist zusätzlich in Commit 082c2c7 umgesetzt und mit Tests belegt.
 
 ### Schlussaussage des Reviewers (wörtlich, Bestätigung zu 73e336d)
 
