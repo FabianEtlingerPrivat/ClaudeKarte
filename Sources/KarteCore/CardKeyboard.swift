@@ -1,0 +1,303 @@
+import Foundation
+
+/// Bedienzustand einer offenen Karte (Auswahl, eigener Text, Tastatur-Auswahl) und die
+/// Tastatur-Logik als reine Zustandsmaschine. Bedienung wie in Claude Code:
+///
+/// - Freigabe: ↑↓ wählt Erlauben / Ablehnen / Stoppen / Im Terminal, Enter bestätigt.
+///   Vorauswahl ist Ablehnen. Muss gehalten werden (`mustHold`), erlaubt Enter erst nach 1,2 s.
+/// - Frage: ↑↓ wählt die Zeile, 1–4 wählt direkt, Leertaste schaltet bei Mehrfachauswahl um,
+///   Enter sendet; die letzte Zeile „Eigene Antwort …" öffnet das Textfeld.
+/// - Esc bricht ab (Frage: abbrechen und anhalten, Freigabe: stoppen), ← → blättert.
+///
+/// Wiederholte Tasten (`isRepeat`) bestätigen nie. Bestätigende Tasten (Enter, Leertaste,
+/// Ziffern, Esc) sind nach einem Kartenwechsel 0,5 s gesperrt, ebenso nach dem Wechsel
+/// zur nächsten Frage derselben Karte.
+public struct CardKeyboard: Sendable, Equatable {
+    public enum Key: Sendable, Equatable, Hashable {
+        case up, down, left, right, enter, space, escape
+        case digit(Int)
+        case other
+
+        /// Name in der Test-Schnittstelle, z. B. `down`, `enter`, `2`.
+        public init?(name: String) {
+            switch name.lowercased() {
+            case "up": self = .up
+            case "down": self = .down
+            case "left": self = .left
+            case "right": self = .right
+            case "enter", "return": self = .enter
+            case "space": self = .space
+            case "escape", "esc": self = .escape
+            default:
+                guard name.count == 1, let d = Int(name), (1...9).contains(d) else { return nil }
+                self = .digit(d)
+            }
+        }
+    }
+
+    /// Wahl bei Freigaben, in der Reihenfolge von ↑↓.
+    public enum Choice: Int, Sendable, CaseIterable {
+        case allow, deny, stop, terminal
+    }
+
+    /// Was nach einer Taste passieren soll.
+    public enum Command: Sendable, Equatable {
+        /// Nichts (unpassende Taste, Wiederholung).
+        case ignored
+        /// Bestätigende Taste kurz nach einem Kartenwechsel.
+        case locked
+        case moved, toggled, nextQuestion
+        case textFieldOpened, textFieldClosed
+        /// Die Taste gehört dem offenen Textfeld.
+        case passToTextField
+        case holdStarted, holdCancelled
+        // Entscheidungen und Blättern (führt die App bzw. `CardInteraction` aus):
+        case allow, deny, stop, terminal, cancel
+        case answer([String: String])
+        case previous, next
+
+        /// Beantwortet die Karte.
+        public var isDecision: Bool {
+            switch self {
+            case .allow, .deny, .stop, .terminal, .cancel, .answer: true
+            default: false
+            }
+        }
+
+        /// Kurzer Name (Test-Schnittstelle, Protokoll).
+        public var name: String {
+            switch self {
+            case .ignored: "ignored"
+            case .locked: "locked"
+            case .moved: "moved"
+            case .toggled: "toggled"
+            case .nextQuestion: "nextQuestion"
+            case .textFieldOpened: "textFieldOpened"
+            case .textFieldClosed: "textFieldClosed"
+            case .passToTextField: "passToTextField"
+            case .holdStarted: "holdStarted"
+            case .holdCancelled: "holdCancelled"
+            case .allow: "allow"
+            case .deny: "deny"
+            case .stop: "stop"
+            case .terminal: "terminal"
+            case .cancel: "cancel"
+            case .answer: "answer"
+            case .previous: "previous"
+            case .next: "next"
+            }
+        }
+    }
+
+    public static let holdDuration: TimeInterval = 1.2
+    public static let lockDuration: TimeInterval = 0.5
+
+    /// Freigabe: markierte Wahl. Vorauswahl ist Ablehnen.
+    public private(set) var choice: Choice = .deny
+    /// Frage: welche Frage der Karte gerade gezeigt wird.
+    public private(set) var page = 0
+    /// Frage: markierte Zeile; `options.count` ist die Zeile „Eigene Antwort …".
+    public private(set) var cursor = 0
+    public private(set) var selections: [Int: Set<String>] = [:]
+    public var customText: [Int: String] = [:]
+    public private(set) var customActive: [Int: Bool] = [:]
+    public private(set) var answers: [String: String] = [:]
+    /// Seit wann Enter auf „Erlauben" gehalten wird.
+    public private(set) var holdStartedAt: Date?
+    /// Wann zur aktuellen Frage gewechselt wurde (Sperre wie beim Kartenwechsel).
+    public private(set) var pageShownAt = Date.distantPast
+    /// Die Karte hat gemessen, dass der Inhalt höher ist als sichtbar: Erlauben nur per Halten.
+    public var measuredOverflow = false
+
+    public init() {}
+
+    public func isCustomActive(page: Int) -> Bool { customActive[page] ?? false }
+    public func isSelected(_ label: String, page: Int) -> Bool { selections[page]?.contains(label) ?? false }
+    public var isHolding: Bool { holdStartedAt != nil }
+
+    /// Erlauben verlangt Gedrückthalten (Gefahr, lang, gekürzt oder gemessen zu hoch).
+    public func mustHold(_ card: PermissionCard) -> Bool { card.requiresHold || measuredOverflow }
+
+    func isLocked(shownAt: Date, now: Date) -> Bool {
+        now < max(shownAt, pageShownAt).addingTimeInterval(Self.lockDuration)
+    }
+
+    // MARK: - Tasten
+
+    /// Taste gedrückt. `shownAt`: seit wann die Karte vorn steht.
+    public mutating func keyDown(_ key: Key, isRepeat: Bool, card: PendingKind, shownAt: Date, now: Date) -> Command {
+        switch card {
+        case .permission(let p): permissionKeyDown(key, isRepeat: isRepeat, card: p, shownAt: shownAt, now: now)
+        case .question(let q): questionKeyDown(key, isRepeat: isRepeat, card: q, shownAt: shownAt, now: now)
+        }
+    }
+
+    /// Taste losgelassen: beendet das Halten von Enter (erlaubt nur, wenn lange genug gehalten).
+    public mutating func keyUp(_ key: Key, shownAt: Date, now: Date) -> Command {
+        guard key == .enter, let start = holdStartedAt else { return .ignored }
+        holdStartedAt = nil
+        return start >= shownAt && now.timeIntervalSince(start) >= Self.holdDuration ? .allow : .holdCancelled
+    }
+
+    /// Zeitgeber während des Haltens: nach 1,2 s wird erlaubt.
+    public mutating func tick(shownAt: Date, now: Date) -> Command {
+        guard let start = holdStartedAt else { return .ignored }
+        // Nur ein Halten, das auf dieser Karte (seit sie vorn steht) begonnen hat.
+        guard start >= shownAt else {
+            holdStartedAt = nil
+            return .holdCancelled
+        }
+        guard now.timeIntervalSince(start) >= Self.holdDuration else { return .ignored }
+        holdStartedAt = nil
+        return .allow
+    }
+
+    /// Die Karte kommt (wieder) nach vorn: ein altes Halten zählt nicht.
+    public mutating func appeared() {
+        holdStartedAt = nil
+    }
+
+    private mutating func permissionKeyDown(_ key: Key, isRepeat: Bool, card: PermissionCard, shownAt: Date, now: Date) -> Command {
+        if holdStartedAt != nil {
+            if key == .enter { return .ignored } // Wiederholungen beim Halten
+            holdStartedAt = nil
+            return .holdCancelled
+        }
+        switch key {
+        case .up, .down:
+            let next = min(max(choice.rawValue + (key == .up ? -1 : 1), 0), Choice.allCases.count - 1)
+            guard next != choice.rawValue else { return .ignored }
+            choice = Choice(rawValue: next)!
+            return .moved
+        case .left, .right:
+            return isRepeat ? .ignored : (key == .left ? .previous : .next)
+        case .enter:
+            if isRepeat { return .ignored }
+            if isLocked(shownAt: shownAt, now: now) { return .locked }
+            switch choice {
+            case .allow:
+                guard mustHold(card) else { return .allow }
+                holdStartedAt = now
+                return .holdStarted
+            case .deny: return .deny
+            case .stop: return .stop
+            case .terminal: return .terminal
+            }
+        case .escape:
+            if isRepeat { return .ignored }
+            if isLocked(shownAt: shownAt, now: now) { return .locked }
+            return .stop
+        case .space, .digit, .other:
+            return .ignored
+        }
+    }
+
+    private mutating func questionKeyDown(_ key: Key, isRepeat: Bool, card: QuestionCard, shownAt: Date, now: Date) -> Command {
+        let index = min(page, card.questions.count - 1)
+        let q = card.questions[index]
+        let customRow = q.options.count
+        if isCustomActive(page: index) {
+            switch key {
+            case .enter:
+                if isRepeat { return .ignored }
+                if isLocked(shownAt: shownAt, now: now) { return .locked }
+                return submitCustom(card: card, now: now)
+            case .escape:
+                if isRepeat { return .ignored }
+                customActive[index] = false
+                return .textFieldClosed
+            default:
+                return .passToTextField
+            }
+        }
+        switch key {
+        case .up, .down:
+            let next = min(max(cursor + (key == .up ? -1 : 1), 0), customRow)
+            guard next != cursor else { return .ignored }
+            cursor = next
+            return .moved
+        case .left, .right:
+            return isRepeat ? .ignored : (key == .left ? .previous : .next)
+        case .digit(let d):
+            if isRepeat { return .ignored }
+            guard (1...customRow).contains(d) else { return .ignored }
+            if isLocked(shownAt: shownAt, now: now) { return .locked }
+            cursor = d - 1
+            return clickOption(d - 1, card: card, now: now)
+        case .space:
+            if isRepeat || !q.multiSelect || cursor >= customRow { return .ignored }
+            if isLocked(shownAt: shownAt, now: now) { return .locked }
+            return clickOption(cursor, card: card, now: now)
+        case .enter:
+            if isRepeat { return .ignored }
+            if isLocked(shownAt: shownAt, now: now) { return .locked }
+            if cursor >= customRow {
+                openCustom(card: card)
+                return .textFieldOpened
+            }
+            if q.multiSelect { return submitSelection(card: card, now: now) }
+            return clickOption(cursor, card: card, now: now)
+        case .escape:
+            if isRepeat { return .ignored }
+            if isLocked(shownAt: shownAt, now: now) { return .locked }
+            return .cancel
+        case .other:
+            return .ignored
+        }
+    }
+
+    // MARK: - Gemeinsam mit der Maus
+
+    /// Option `option` der aktuellen Frage gewählt: Einfachauswahl antwortet, Mehrfachauswahl schaltet um.
+    public mutating func clickOption(_ option: Int, card: QuestionCard, now: Date) -> Command {
+        let index = min(page, card.questions.count - 1)
+        let q = card.questions[index]
+        guard q.options.indices.contains(option) else { return .ignored }
+        let label = q.options[option].label
+        cursor = option
+        if q.multiSelect {
+            var set = selections[index] ?? []
+            if set.contains(label) { set.remove(label) } else { set.insert(label) }
+            selections[index] = set
+            return .toggled
+        }
+        selections[index] = [label]
+        return record(label, card: card, now: now)
+    }
+
+    /// Mehrfachauswahl senden (bzw. weiter zur nächsten Frage). Ohne Auswahl passiert nichts.
+    public mutating func submitSelection(card: QuestionCard, now: Date) -> Command {
+        let index = min(page, card.questions.count - 1)
+        let q = card.questions[index]
+        let chosen = q.options.map(\.label).filter { isSelected($0, page: index) }
+        guard !chosen.isEmpty else { return .ignored }
+        return record(chosen.joined(separator: ", "), card: card, now: now)
+    }
+
+    /// Eigenen Text senden. Leerer Text tut nichts.
+    public mutating func submitCustom(card: QuestionCard, now: Date) -> Command {
+        let index = min(page, card.questions.count - 1)
+        return record(customText[index] ?? "", card: card, now: now)
+    }
+
+    /// Textfeld „Eigene Antwort …" öffnen.
+    public mutating func openCustom(card: QuestionCard) {
+        let index = min(page, card.questions.count - 1)
+        cursor = card.questions[index].options.count
+        customActive[index] = true
+    }
+
+    private mutating func record(_ answer: String, card: QuestionCard, now: Date) -> Command {
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .ignored }
+        let index = min(page, card.questions.count - 1)
+        answers[card.questions[index].question] = trimmed
+        if index + 1 < card.questions.count {
+            page = index + 1
+            cursor = 0
+            pageShownAt = now
+            return .nextQuestion
+        }
+        return .answer(answers)
+    }
+}

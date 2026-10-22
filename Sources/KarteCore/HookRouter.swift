@@ -13,11 +13,14 @@ public final class HookRouter: HookRequestHandler, @unchecked Sendable {
     public let testAPIEnabled: Bool
     /// Signiert Nachrichten an den Mod (dieselbe Instanz wie im Server).
     public let modAuth: ModAuth?
+    /// Bedienzustand der Karten; die Test-Aktion `key` läuft hier durch wie die echte Tastatur.
+    private let interaction: CardInteraction?
 
-    public init(store: KarteStore, testAPIEnabled: Bool = false, modAuth: ModAuth? = nil) {
+    public init(store: KarteStore, testAPIEnabled: Bool = false, modAuth: ModAuth? = nil, interaction: CardInteraction? = nil) {
         self.store = store
         self.testAPIEnabled = testAPIEnabled
         self.modAuth = modAuth
+        self.interaction = interaction
     }
 
     public func handle(_ request: HTTPRequest, sink: ResponseSink) {
@@ -29,7 +32,8 @@ public final class HookRouter: HookRequestHandler, @unchecked Sendable {
         case ("GET", "/test/state") where testAPIEnabled:
             onMain { store in sink.send(.json(TestAPI.state(store))) }
         case ("POST", "/test/act") where testAPIEnabled:
-            onMain { store in sink.send(TestAPI.act(store, body: request.body)) }
+            let interaction = self.interaction
+            onMain { store in sink.send(TestAPI.act(store, body: request.body, interaction: interaction)) }
         case (_, "/hook/permission"), (_, "/hook/ask"), (_, "/hook/status"), (_, "/mod/next"):
             sink.send(HTTPResponse(status: 405))
         default:
@@ -142,9 +146,12 @@ enum TestAPI {
     }
 
     @MainActor
-    static func act(_ store: KarteStore, body: Data) -> HTTPResponse {
+    static func act(_ store: KarteStore, body: Data, interaction: CardInteraction? = nil) -> HTTPResponse {
         guard let v = try? JSONDecoder().decode(JSONValue.self, from: body), let action = v["action"]?.stringValue else {
             return HTTPResponse(status: 400)
+        }
+        if action == "key" {
+            return key(v, store: store, interaction: interaction)
         }
         if action == "reply" {
             guard let sid = v["session_id"]?.stringValue, let text = v["text"]?.stringValue else { return HTTPResponse(status: 400) }
@@ -165,5 +172,21 @@ enum TestAPI {
         default: return HTTPResponse(status: 400)
         }
         return ok ? .ok : HTTPResponse(status: 409)
+    }
+
+    /// `{"action":"key","key":"down"}`, optional `"repeat": true` und `"phase": "press" | "down" | "up"`.
+    /// Wirkt auf die vorn gezeigte Karte wie die Tastatur, inklusive Sperre und Halten.
+    @MainActor
+    static func key(_ v: JSONValue, store: KarteStore, interaction: CardInteraction?) -> HTTPResponse {
+        guard let interaction, let name = v["key"]?.stringValue, let key = CardKeyboard.Key(name: name) else {
+            return HTTPResponse(status: 400)
+        }
+        let phase = v["phase"]?.stringValue ?? "press"
+        guard ["press", "down", "up"].contains(phase) else { return HTTPResponse(status: 400) }
+        guard store.current != nil else { return HTTPResponse(status: 409) }
+        var commands: [CardKeyboard.Command] = []
+        if phase != "up" { commands.append(interaction.keyDown(key, isRepeat: v["repeat"]?.boolValue ?? false)) }
+        if phase != "down" { commands.append(interaction.keyUp(key)) }
+        return .json(HookReply.encode(["commands": .array(commands.map { .string($0.name) })]))
     }
 }

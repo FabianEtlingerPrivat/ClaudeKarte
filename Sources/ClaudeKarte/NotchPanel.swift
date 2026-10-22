@@ -22,9 +22,12 @@ final class NotchPanel: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
         ignoresMouseEvents = true
+        // Ein Klick auf einen Knopf macht das Panel nicht zum Key-Window (nur ein Textfeld braucht das).
+        // So landet ohne das globale Kürzel nie eine Taste auf der Karte.
+        becomesKeyOnlyIfNeeded = true
     }
 
-    // Damit das Textfeld der Karte Tastatureingaben bekommt, ohne die App zu aktivieren.
+    // Damit Karte und Textfeld Tastatureingaben bekommen, ohne die App zu aktivieren.
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 

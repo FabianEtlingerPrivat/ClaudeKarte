@@ -9,6 +9,11 @@ enum CardDisplay: Equatable {
     case overview([SessionInfo], now: Date)
     case notice(Notice)
 
+    var pendingID: UUID? {
+        if case .pending(let item, _, _) = self { return item.id }
+        return nil
+    }
+
     var key: String {
         switch self {
         case .pending(let item, _, _): "p-\(item.id)"
@@ -25,6 +30,8 @@ enum CardDisplay: Equatable {
 final class PresentationState {
     var showOverview = false
     var notice: Notice?
+    /// Die Karte hat den Tastatur-Fokus (nur über das globale Kürzel).
+    var keyboardFocus = false
 }
 
 /// Wichtiger Hinweis der App selbst (bleibt stehen, bis er geschlossen wird).
@@ -33,32 +40,19 @@ struct Notice: Equatable {
     var message: String
 }
 
-/// Kurzlebiger Zustand der Bedienung (Auswahl, eigener Text). Wird je Karte zurückgesetzt.
+/// Kurzlebiger Zustand außerhalb der offenen Karten („Fertig"-Karte, Maus). Wird je Anzeige zurückgesetzt.
+/// Auswahl und eigener Text offener Karten liegen je Karte in `CardInteraction`.
 @MainActor
 @Observable
 final class CardUIState {
     var itemKey: String = ""
-    var page = 0
-    var selections: [Int: Set<String>] = [:]
-    var customText: [Int: String] = [:]
-    var customActive: [Int: Bool] = [:]
-    var answers: [String: String] = [:]
     var replyText = ""
     var isHovering = false
     var isEditing = false
-    /// Wann die aktuelle Karte erschienen ist (Klicksperre).
-    var shownAt = Date.distantPast
-    static let clickLock: TimeInterval = 0.5
 
     func reset(for key: String) {
         guard key != itemKey else { return }
         itemKey = key
-        shownAt = Date()
-        page = 0
-        selections = [:]
-        customText = [:]
-        customActive = [:]
-        answers = [:]
         replyText = ""
         isEditing = false
     }
@@ -67,10 +61,8 @@ final class CardUIState {
 /// Aktionen der Karte (vom App-Controller bereitgestellt).
 @MainActor
 struct CardActions {
-    var allow: (UUID) -> Void
-    var deny: (UUID) -> Void
-    var terminal: (UUID) -> Void
-    var answer: (UUID, [String: String]) -> Void
+    /// Entscheidung (mit Klicksperre) oder Blättern für die Karte `id`.
+    var perform: (UUID, CardKeyboard.Command) -> Void
     var dismissFinished: () -> Void
     var reply: (String, String) -> Void
     var closeOverview: () -> Void
@@ -90,6 +82,8 @@ final class CardGeometry {
 struct CardRootView: View {
     let display: () -> CardDisplay?
     let ui: CardUIState
+    let interaction: CardInteraction
+    let presentation: PresentationState
     let geometry: CardGeometry
     let actions: CardActions
 
@@ -101,7 +95,7 @@ struct CardRootView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: geometry.notchSize.height)
             if let current {
-                CardContent(display: current, ui: ui, actions: actions, ns: ns)
+                CardContent(display: current, ui: ui, interaction: interaction, presentation: presentation, actions: actions, ns: ns)
                     .id(current.key)
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .scale(scale: 0.92, anchor: .top)).animation(.easeOut(duration: 0.22).delay(0.08)),
@@ -122,7 +116,7 @@ struct CardRootView: View {
         .opacity(expanded || geometry.hasNotch ? 1 : 0)
         .onHover { ui.isHovering = $0 }
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: current?.key)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: ui.page)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: current?.pendingID.map { interaction[$0].page })
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
     }
@@ -159,6 +153,8 @@ struct CardShape: Shape {
 struct CardContent: View {
     let display: CardDisplay
     let ui: CardUIState
+    let interaction: CardInteraction
+    let presentation: PresentationState
     let actions: CardActions
     let ns: Namespace.ID
 
@@ -170,9 +166,9 @@ struct CardContent: View {
                            status: .waiting, ns: ns)
                 switch item.kind {
                 case .permission(let card):
-                    PermissionView(item: item, card: card, actions: actions)
+                    PermissionView(item: item, card: card, interaction: interaction, actions: actions)
                 case .question(let card):
-                    QuestionView(item: item, card: card, ui: ui, actions: actions)
+                    QuestionView(item: item, card: card, interaction: interaction, actions: actions)
                 }
             }
         case .finished(let card, let modConnected):
@@ -324,6 +320,7 @@ struct PreviewHeightKey: PreferenceKey {
 struct PermissionView: View {
     let item: PendingItem
     let card: PermissionCard
+    let interaction: CardInteraction
     let actions: CardActions
     @State private var summaryHeight: CGFloat = 0
     @State private var previewHeight: CGFloat = 0
@@ -335,9 +332,8 @@ struct PermissionView: View {
     /// Der gemessene Inhalt ist höher als sichtbar (unabhängig von der Schätzung im Modell).
     private var summaryOverflows: Bool { summaryHeight > Self.summaryMax + 0.5 }
     private var previewOverflows: Bool { previewHeight > Self.previewMax + 0.5 }
-    private var mustHold: Bool {
-        card.requiresHold || summaryOverflows || (card.previewIsDecisive && previewOverflows)
-    }
+    private var measuredOverflow: Bool { summaryOverflows || (card.previewIsDecisive && previewOverflows) }
+    private var mustHold: Bool { card.requiresHold || measuredOverflow }
 
     var icon: String {
         switch card.toolName {
@@ -408,20 +404,24 @@ struct PermissionView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button("Im Terminal") { actions.terminal(item.id) }
+                Button("Im Terminal") { actions.perform(item.id, .terminal) }
                     .buttonStyle(PillButtonStyle(kind: .quiet))
                     .help("Karte schließen und in Claude Code selbst entscheiden")
                 Spacer()
-                Button("Ablehnen") { actions.deny(item.id) }
+                Button("Ablehnen") { actions.perform(item.id, .deny) }
                     .buttonStyle(PillButtonStyle(kind: .secondary))
                 if mustHold {
-                    HoldToConfirmButton(title: "Halten zum Erlauben", duration: 1.2) { actions.allow(item.id) }
+                    HoldToConfirmButton(title: "Halten zum Erlauben", duration: CardKeyboard.holdDuration) { actions.perform(item.id, .allow) }
                 } else {
-                    Button("Erlauben") { actions.allow(item.id) }
+                    Button("Erlauben") { actions.perform(item.id, .allow) }
                         .buttonStyle(PillButtonStyle(kind: .primary))
                 }
             }
             .padding(.top, 2)
+        }
+        // Die Tastatur muss wissen, ob der gemessene Inhalt höher ist als sichtbar (dann nur Halten).
+        .onChange(of: measuredOverflow, initial: true) { _, overflow in
+            if interaction[item.id].measuredOverflow != overflow { interaction[item.id].measuredOverflow = overflow }
         }
     }
 
@@ -453,11 +453,12 @@ struct PermissionView: View {
 struct QuestionView: View {
     let item: PendingItem
     let card: QuestionCard
-    let ui: CardUIState
+    let interaction: CardInteraction
     let actions: CardActions
 
     var body: some View {
-        let index = min(ui.page, card.questions.count - 1)
+        let state = interaction[item.id]
+        let index = min(state.page, card.questions.count - 1)
         let q = card.questions[index]
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -482,53 +483,34 @@ struct QuestionView: View {
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 6) {
-                ForEach(Array(q.options.enumerated()), id: \.offset) { _, option in
-                    OptionRow(option: option, multi: q.multiSelect,
-                              selected: ui.selections[index]?.contains(option.label) ?? false) {
-                        choose(option.label, question: q, index: index)
+                ForEach(Array(q.options.enumerated()), id: \.offset) { n, option in
+                    OptionRow(option: option, multi: q.multiSelect, selected: state.isSelected(option.label, page: index)) {
+                        run(interaction[item.id].clickOption(n, card: card, now: Date()))
                     }
                 }
             }
-            CustomAnswerField(ui: ui, index: index) { text in
-                record(text, question: q, index: index)
+            CustomAnswerField(item: item, card: card, interaction: interaction, index: index) {
+                run(interaction[item.id].submitCustom(card: card, now: Date()))
             }
             HStack(spacing: 8) {
-                Button("Im Terminal") { actions.terminal(item.id) }
+                Button("Im Terminal") { actions.perform(item.id, .terminal) }
                     .buttonStyle(PillButtonStyle(kind: .quiet))
                 Spacer()
                 if q.multiSelect {
-                    let chosen = q.options.map(\.label).filter { ui.selections[index]?.contains($0) ?? false }
+                    let empty = !q.options.contains { state.isSelected($0.label, page: index) }
                     Button(index + 1 < card.questions.count ? "Weiter" : "Senden") {
-                        record(chosen.joined(separator: ", "), question: q, index: index)
+                        run(interaction[item.id].submitSelection(card: card, now: Date()))
                     }
                     .buttonStyle(PillButtonStyle(kind: .primary))
-                    .disabled(chosen.isEmpty)
-                    .opacity(chosen.isEmpty ? 0.4 : 1)
+                    .disabled(empty)
+                    .opacity(empty ? 0.4 : 1)
                 }
             }
         }
     }
 
-    private func choose(_ label: String, question: Question, index: Int) {
-        if question.multiSelect {
-            var set = ui.selections[index] ?? []
-            if set.contains(label) { set.remove(label) } else { set.insert(label) }
-            ui.selections[index] = set
-        } else {
-            ui.selections[index] = [label]
-            record(label, question: question, index: index)
-        }
-    }
-
-    private func record(_ answer: String, question: Question, index: Int) {
-        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        ui.answers[question.question] = trimmed
-        if index + 1 < card.questions.count {
-            ui.page = index + 1
-        } else {
-            actions.answer(item.id, ui.answers)
-        }
+    private func run(_ command: CardKeyboard.Command) {
+        if command.isDecision { actions.perform(item.id, command) }
     }
 }
 
@@ -572,24 +554,27 @@ struct OptionRow: View {
 }
 
 struct CustomAnswerField: View {
-    let ui: CardUIState
+    let item: PendingItem
+    let card: QuestionCard
+    let interaction: CardInteraction
     let index: Int
-    let submit: (String) -> Void
+    let submit: () -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
-        if ui.customActive[index] ?? false {
+        let text = interaction[item.id].customText[index] ?? ""
+        if interaction[item.id].isCustomActive(page: index) {
             HStack(spacing: 8) {
                 TextField("Eigene Antwort …", text: Binding(
-                    get: { ui.customText[index] ?? "" },
-                    set: { ui.customText[index] = $0 }))
+                    get: { interaction[item.id].customText[index] ?? "" },
+                    set: { interaction[item.id].customText[index] = $0 }))
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .foregroundStyle(.white)
                     .focused($focused)
-                    .onSubmit { submit(ui.customText[index] ?? "") }
-                let empty = (ui.customText[index] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
-                Button { submit(ui.customText[index] ?? "") } label: {
+                    .onSubmit(submit)
+                let empty = text.trimmingCharacters(in: .whitespaces).isEmpty
+                Button(action: submit) {
                     Image(systemName: "arrow.up.circle.fill").font(.system(size: 20))
                         .foregroundStyle(empty ? Color.white.opacity(0.25) : Color.white)
                 }
@@ -602,7 +587,7 @@ struct CustomAnswerField: View {
             .onAppear { focused = true }
         } else {
             Button {
-                ui.customActive[index] = true
+                interaction[item.id].openCustom(card: card)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "square.and.pencil").font(.system(size: 12))

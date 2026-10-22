@@ -8,6 +8,8 @@ struct LaunchOptions {
     var testAPI = false
     var screenshotsDir: URL?
     var demo: String?
+    /// Kein globales Kürzel anmelden (für Tests, damit sie dem Nutzer kein Kürzel wegnehmen).
+    var noHotKey = false
 
     static func parse(_ args: [String], environment: [String: String]) -> LaunchOptions {
         var o = LaunchOptions()
@@ -20,6 +22,8 @@ struct LaunchOptions {
                 i += 1
             case "--test-api":
                 o.testAPI = true
+            case "--no-hotkey":
+                o.noHotKey = true
             case "--screenshots" where i + 1 < args.count:
                 o.screenshotsDir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
                 i += 1
@@ -40,6 +44,7 @@ struct LaunchOptions {
 final class AppController: NSObject {
     let options: LaunchOptions
     let store = KarteStore()
+    let interaction: CardInteraction
     let ui = CardUIState()
     let geometryModel = CardGeometry()
     let presentation = PresentationState()
@@ -51,9 +56,14 @@ final class AppController: NSObject {
     private var demoSessions = Set<String>()
     private var finishedTimer: Task<Void, Never>?
     private var lastDisplayKey: String?
+    private var hotKey: GlobalHotKey?
+    private(set) var hotKeySpec: HotKeySpec?
+    private var hotKeyProblem: String?
+    private var keyMonitor: Any?
 
     init(options: LaunchOptions) {
         self.options = options
+        self.interaction = CardInteraction(store: store)
         super.init()
     }
 
@@ -63,6 +73,7 @@ final class AppController: NSObject {
         setupPanel()
         setupStatusItem()
         startServer()
+        setupKeyboard()
         observeStore()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateGeometry() }
@@ -96,7 +107,7 @@ final class AppController: NSObject {
             return
         }
         let modAuth = ModAuth(token: token)
-        let router = HookRouter(store: store, testAPIEnabled: options.testAPI, modAuth: modAuth)
+        let router = HookRouter(store: store, testAPIEnabled: options.testAPI, modAuth: modAuth, interaction: interaction)
         let server = HookServer(config: HookServerConfig(port: options.port, token: token), handler: router, modAuth: modAuth)
         do {
             try server.start()
@@ -137,16 +148,21 @@ final class AppController: NSObject {
 
     private func setupPanel() {
         let actions = CardActions(
-            allow: { [weak self] id in self?.click { self?.store.allow(id) } },
-            deny: { [weak self] id in self?.click { self?.store.deny(id) } },
-            terminal: { [weak self] id in self?.click { self?.store.passThrough(id) } },
-            answer: { [weak self] id, answers in self?.click { self?.store.answer(id, answers: answers) } },
+            perform: { [weak self] id, command in
+                guard let self else { return }
+                if command.isDecision {
+                    self.click { self.interaction.perform(command, on: id) }
+                } else {
+                    self.interaction.perform(command, on: id)
+                }
+            },
             dismissFinished: { [weak self] in self?.store.dismissFinished() },
             reply: { [weak self] sid, text in self?.sendReply(sessionID: sid, text: text) },
             closeOverview: { [weak self] in self?.presentation.showOverview = false },
             closeNotice: { [weak self] in self?.presentation.notice = nil }
         )
-        let root = CardRootView(display: { [weak self] in self?.currentDisplay }, ui: ui, geometry: geometryModel, actions: actions)
+        let root = CardRootView(display: { [weak self] in self?.currentDisplay }, ui: ui, interaction: interaction,
+                                presentation: presentation, geometry: geometryModel, actions: actions)
         let host = FirstClickHostingView(rootView: root)
         host.frame = CGRect(origin: .zero, size: NotchPanel.size)
         host.autoresizingMask = [.width, .height]
@@ -159,8 +175,123 @@ final class AppController: NSObject {
     /// damit ein schneller zweiter Klick nicht die nächste, ungelesene Karte trifft.
     private func click(_ action: () -> Void) {
         if let event = NSApp.currentEvent, event.clickCount > 1 { return }
-        guard Date().timeIntervalSince(ui.shownAt) >= CardUIState.clickLock else { return }
+        guard Date().timeIntervalSince(store.currentShownAt) >= CardKeyboard.lockDuration else { return }
         action()
+    }
+
+    // MARK: - Tastatur
+
+    /// Globales Kürzel und Tastatur-Monitor. Tasten werden nur ausgewertet, wenn die Karte den
+    /// Fokus über das Kürzel bekommen hat; sonst landet nie eine Taste auf der Karte.
+    private func setupKeyboard() {
+        interaction.onDecision = { [weak self] _ in self?.keepOrReleaseFocus() }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            nonisolated(unsafe) let e = event
+            let swallow = MainActor.assumeIsolated { self?.swallowsKey(e) ?? false }
+            return swallow ? nil : event
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.presentation.keyboardFocus = false }
+        }
+        guard !options.noHotKey else {
+            hotKeyProblem = "Kürzel aus (--no-hotkey)"
+            return
+        }
+        let loaded = HotKeySpec.load(directory: TokenStore.defaultDirectory())
+        hotKeySpec = loaded.spec
+        if loaded.invalid { hotKeyProblem = "Datei hotkey ungültig, Standard ⌃⌥␣" }
+        guard let spec = loaded.spec else {
+            hotKeyProblem = "Kürzel aus (Datei hotkey)"
+            return
+        }
+        let key = GlobalHotKey(spec: spec) { [weak self] in self?.hotKeyPressed() }
+        if key.isActive {
+            hotKey = key
+        } else {
+            hotKeyProblem = "Kürzel \(spec.display) nicht verfügbar (Fehler \(key.status))"
+            key.unregister()
+        }
+    }
+
+    private func hotKeyPressed() {
+        if presentation.keyboardFocus {
+            releaseFocus()
+        } else if store.current != nil {
+            takeFocus()
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// Macht das nicht aktivierende Panel zum Key-Window: Tasten gehen an die Karte, die App vorn bleibt vorn.
+    func takeFocus() {
+        guard store.current != nil else { return }
+        presentation.keyboardFocus = true
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// Gibt den Fokus ab; die Tastatur gehört danach wieder der App, die vorn ist.
+    func releaseFocus() {
+        presentation.keyboardFocus = false
+        guard panel.isKeyWindow else { return }
+        // Ein Fenster, das nicht mehr auf dem Bildschirm ist, kann nicht Key-Window bleiben.
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
+    }
+
+    /// Nach einer Entscheidung: Fokus behalten, solange noch Karten offen sind.
+    private func keepOrReleaseFocus() {
+        if store.queue.isEmpty { releaseFocus() }
+    }
+
+    /// Tastatur-Ereignisse des Panels. `true` = verschluckt, `false` = normal weitergeben.
+    private func swallowsKey(_ event: NSEvent) -> Bool {
+        guard event.window === panel else { return false }
+        guard presentation.keyboardFocus else {
+            // Fokus nur durch einen Klick ins Textfeld: Tasten gehören allein dem Textfeld.
+            if panel.firstResponder is NSTextView { return false }
+            if event.type == .keyDown { releaseFocus() }
+            return true
+        }
+        let key = Self.cardKey(event)
+        guard let item = store.current else {
+            if event.type == .keyDown, key == .escape { releaseFocus() }
+            return true
+        }
+        let textView = panel.firstResponder as? NSTextView
+        // Unfertige Eingabe (Akzent, Japanisch …): Enter und Esc gehören der Eingabemethode.
+        if let textView, textView.hasMarkedText() { return false }
+        let state = interaction[item.id]
+        let editing = state.isCustomActive(page: state.page)
+        if editing && (event.type == .keyUp || (key != .enter && key != .escape)) {
+            return textView == nil
+        }
+        // Mit ⌘, ⌃ oder ⌥ ist es keine Kartentaste.
+        if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return true }
+        switch event.type {
+        case .keyDown:
+            if interaction.keyDown(key, isRepeat: event.isARepeat) == .passToTextField { return textView == nil }
+        case .keyUp:
+            interaction.keyUp(key)
+        default:
+            break
+        }
+        return true
+    }
+
+    static func cardKey(_ event: NSEvent) -> CardKeyboard.Key {
+        switch event.keyCode {
+        case 126: return .up
+        case 125: return .down
+        case 123: return .left
+        case 124: return .right
+        case 36, 76: return .enter
+        case 49: return .space
+        case 53: return .escape
+        default:
+            if let c = event.charactersIgnoringModifiers, c.count == 1, let d = Int(c), (1...9).contains(d) { return .digit(d) }
+            return .other
+        }
     }
 
     private func updateGeometry() {
@@ -204,10 +335,14 @@ final class AppController: NSObject {
             lastDisplayKey = key
             ui.reset(for: key ?? "")
             panel.ignoresMouseEvents = display == nil
-            if display == nil, panel.isKeyWindow { panel.resignKey() }
+            // Fokus aus einem Klick ins Textfeld gilt nie für die nächste Karte.
+            if !presentation.keyboardFocus, panel.isKeyWindow { releaseFocus() }
             if display != nil { panel.orderFrontRegardless() }
             scheduleFinishedTimeout(display)
         }
+        // Keine offene Karte mehr: Tastatur zurück an die App vorn. Sonst bleibt der Fokus.
+        if store.queue.isEmpty, presentation.keyboardFocus { releaseFocus() }
+        interaction.prune()
         updateStatusIcon()
         rebuildMenu()
     }
@@ -376,9 +511,10 @@ final class AppController: NSObject {
         case "frage", "frage-text":
             store.receiveQuestion(input(.preToolUse, tool: "AskUserQuestion", json: Self.demoQuestion), sink: discard)
             if key == "frage-text" {
-                ui.reset(for: currentDisplay?.key ?? "")
-                ui.customActive[0] = true
-                ui.customText[0] = "Lieber Orange, passend zum Logo"
+                if let id = store.current?.id, case .question(let card) = store.current?.kind {
+                    interaction[id].openCustom(card: card)
+                    interaction[id].customText[0] = "Lieber Orange, passend zum Logo"
+                }
             }
         case "fertig":
             store.receiveStatus(input(.stop).with {
