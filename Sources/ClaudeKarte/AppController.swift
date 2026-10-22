@@ -120,7 +120,7 @@ final class AppController: NSObject {
 
     var currentDisplay: CardDisplay? {
         if let item = store.current {
-            return .pending(item, index: 0, total: store.queue.count)
+            return .pending(item, index: store.currentIndex ?? 0, total: store.queue.count)
         }
         if let notice = presentation.notice {
             return .notice(notice)

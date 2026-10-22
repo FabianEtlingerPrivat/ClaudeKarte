@@ -261,12 +261,17 @@ public final class KarteStore {
     public private(set) var sessions: [String: SessionInfo] = [:]
     public private(set) var queue: [PendingItem] = []
     public private(set) var finished: FinishedCard?
+    /// Die vorn gezeigte Karte (Blättern). Ist immer gesetzt, solange etwas offen ist.
+    public private(set) var selectedID: UUID?
+    /// Seit wann die aktuelle Karte vorn steht (0,5-s-Sperre für Klicks und Tasten).
+    public private(set) var currentShownAt = Date.distantPast
     /// Die letzten Erledigungen (nur im Speicher, für Tests und die Test-Schnittstelle).
     public private(set) var recentResolutions: [(id: UUID, resolution: Resolution)] = []
 
     public let config: StoreConfig
     private let now: () -> Date
 
+    @ObservationIgnored private var lastCurrentID: UUID?
     @ObservationIgnored private var sinks: [UUID: ResponseSink] = [:]
     @ObservationIgnored private var timeouts: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var outbox: [String: [String]] = [:]
@@ -277,7 +282,39 @@ public final class KarteStore {
         self.now = now
     }
 
-    public var current: PendingItem? { queue.first }
+    /// Die gewählte Karte, sonst die älteste.
+    public var current: PendingItem? { selectedID.flatMap { item($0) } ?? queue.first }
+
+    /// Stelle der aktuellen Karte in der Warteschlange (für „‹ 1 von 3 ›").
+    public var currentIndex: Int? {
+        guard let id = current?.id else { return nil }
+        return queue.firstIndex { $0.id == id }
+    }
+
+    // MARK: - Blättern (entscheidet nie etwas)
+
+    /// Holt eine offene Karte nach vorn. `false`, wenn es sie nicht (mehr) gibt.
+    @discardableResult
+    public func select(_ id: UUID) -> Bool {
+        guard item(id) != nil else { return false }
+        selectedID = id
+        noteCurrent()
+        return true
+    }
+
+    /// Nächste Karte (ohne Umlauf: am Ende bleibt es bei der letzten).
+    @discardableResult
+    public func selectNext() -> Bool {
+        guard let i = currentIndex, i + 1 < queue.count else { return false }
+        return select(queue[i + 1].id)
+    }
+
+    /// Vorige Karte (ohne Umlauf).
+    @discardableResult
+    public func selectPrevious() -> Bool {
+        guard let i = currentIndex, i > 0 else { return false }
+        return select(queue[i - 1].id)
+    }
 
     public var sortedSessions: [SessionInfo] {
         sessions.values.sorted { $0.lastActivity > $1.lastActivity }
@@ -516,6 +553,8 @@ public final class KarteStore {
                                createdAt: now(), kind: kind, toolName: input.toolName ?? "?",
                                toolInput: input.toolInput, toolUseID: input.toolUseID)
         queue.append(item)
+        if selectedID == nil { selectedID = id }
+        noteCurrent()
         sinks[id] = sink
         sink.onClientClose { [weak self] in
             Task { @MainActor in self?.clientGone(id) }
@@ -557,9 +596,22 @@ public final class KarteStore {
         return sent
     }
 
+    /// Merkt sich, wann eine andere Karte nach vorn gekommen ist.
+    private func noteCurrent() {
+        let id = current?.id
+        guard id != lastCurrentID else { return }
+        lastCurrentID = id
+        currentShownAt = now()
+    }
+
     private func finish(_ id: UUID, _ resolution: Resolution) {
         guard let index = queue.firstIndex(where: { $0.id == id }) else { return }
         let item = queue.remove(at: index)
+        if selectedID == id {
+            // Die nächste Karte rückt an dieselbe Stelle nach; war es die letzte, die davor.
+            selectedID = index < queue.count ? queue[index].id : queue.last?.id
+        }
+        noteCurrent()
         sinks.removeValue(forKey: id)
         timeouts.removeValue(forKey: id)?.cancel()
         recentResolutions.append((id, resolution))

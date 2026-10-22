@@ -100,7 +100,8 @@ enum TestAPI {
     @MainActor
     static func state(_ store: KarteStore) -> Data {
         let items: [JSONValue] = store.queue.map { item in
-            var o: [String: JSONValue] = ["id": .string(item.id.uuidString), "session_id": .string(item.sessionID)]
+            var o: [String: JSONValue] = ["id": .string(item.id.uuidString), "session_id": .string(item.sessionID),
+                                          "selected": .bool(item.id == store.current?.id)]
             switch item.kind {
             case .permission(let card):
                 o["kind"] = .string("permission")
@@ -132,7 +133,8 @@ enum TestAPI {
             }
             return .object(["id": .string(entry.id.uuidString), "resolution": .string(text)])
         }
-        var root: [String: JSONValue] = ["pending": .array(items), "sessions": .array(sessions), "resolved": .array(resolved)]
+        var root: [String: JSONValue] = ["pending": .array(items), "sessions": .array(sessions), "resolved": .array(resolved),
+                                         "selected": store.current.map { .string($0.id.uuidString) } ?? .null]
         if let f = store.finished {
             root["finished"] = .object(["session_id": .string(f.sessionID), "summary": .string(f.summary)])
         }
@@ -154,6 +156,7 @@ enum TestAPI {
         case "allow": ok = store.allow(id)
         case "deny": ok = store.deny(id)
         case "terminal": ok = store.passThrough(id)
+        case "select": ok = store.select(id)
         case "stop": ok = store.denyAndStop(id)
         case "cancel": ok = store.cancelQuestion(id)
         case "answer":
