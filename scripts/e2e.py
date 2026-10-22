@@ -15,6 +15,12 @@ Geprüft wird:
      Antworten schreiben über den Mod karte-send
   6. App stürzt mitten in einer Freigabe ab -> kein Hängen, keine Freigabe
   7. App aus -> gleiches Verhalten wie ganz ohne Hooks (fail-open)
+  v2:
+  8. Frage abbrechen -> Zug endet ohne weitere tool_use (stream-json)
+  9. Freigabe „Stoppen" -> Befehl läuft nicht, kein zweiter Versuch
+ 10. Blättern -> die zweite offene Karte wird zuerst beantwortet, jede Antwort in der richtigen Sitzung
+ 11. Tastatur über die Test-Aktion `key` (dieselbe Logik wie die echte Tastatur):
+     ↓ ↓ Enter = dritte Option, Ziffer 2, Enter bei Freigabe lehnt ab, ↑ Enter erlaubt, Esc bricht ab
 
 Benutzt nur die Standardbibliothek. Aufruf: scripts/e2e.py [--model haiku]
 Nebenwirkung: `claude -p` spricht wie immer mit der Anthropic-API (kostet Kontingent).
@@ -57,7 +63,8 @@ class KarteApp:
 
     def start(self):
         env = dict(os.environ, CLAUDEKARTE_HOME=HOME)
-        self.proc = subprocess.Popen([APP, "--port", str(PORT), "--test-api"], env=env,
+        # --no-hotkey: der Testlauf nimmt dem Nutzer das globale Kürzel nicht weg.
+        self.proc = subprocess.Popen([APP, "--port", str(PORT), "--test-api", "--no-hotkey"], env=env,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         deadline = time.time() + 15
         while time.time() < deadline:
@@ -89,6 +96,24 @@ class KarteApp:
     def get_state(self):
         with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/test/state?t={self.token}", timeout=5) as r:
             return json.loads(r.read())
+
+    def key(self, *names, pause=0.08):
+        """Tasten nacheinander über die Test-Aktion `key` (wie die echte Tastatur, mit Sperre)."""
+        out = []
+        for name in names:
+            req = urllib.request.Request(f"http://127.0.0.1:{PORT}/test/act?t={self.token}",
+                                         data=json.dumps({"action": "key", "key": name}).encode(), method="POST",
+                                         headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    out.append((name, json.loads(r.read()).get("commands")))
+            except urllib.error.HTTPError as e:
+                out.append((name, e.code))
+            time.sleep(pause)
+        return out
+
+    def resolution(self, item_id):
+        return next((x["resolution"] for x in self.get_state().get("resolved", []) if x["id"] == item_id), None)
 
     def act(self, payload):
         req = urllib.request.Request(f"http://127.0.0.1:{PORT}/test/act?t={self.token}",
@@ -133,6 +158,47 @@ def run_claude(prompt, cwd, settings_path, model, extra=None, timeout=300):
         result_text = p.stdout[-500:]
     return {"rc": p.returncode, "result": result_text, "elapsed": elapsed, "denials": denials,
             "stderr": p.stderr[-800:]}
+
+
+def run_claude_stream(prompt, cwd, settings_path, model, extra=None, timeout=300):
+    """Wie run_claude, aber mit stream-json: liefert alle tool_use-Aufrufe in Reihenfolge."""
+    cmd = ["claude", "-p", prompt, "--model", model, "--setting-sources", "project", "--no-session-persistence",
+           "--strict-mcp-config", "--disable-slash-commands", "--output-format", "stream-json", "--verbose"]
+    if settings_path:
+        cmd += ["--settings", settings_path]
+    cmd += extra or []
+    start = time.time()
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    parsed = parse_stream(p.stdout)
+    parsed.update(rc=p.returncode, elapsed=time.time() - start, stderr=p.stderr[-800:])
+    return parsed
+
+
+def parse_stream(text):
+    """Liest stream-json: tool_use-Aufrufe (Name, Eingabe), Werkzeug-Ergebnisse und die Abschlusszeile."""
+    tool_uses, tool_results, result = [], [], None
+    for line in text.splitlines():
+        try:
+            m = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(m, dict):
+            continue
+        msg = m.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if m.get("type") == "assistant" and isinstance(content, list):
+            tool_uses += [(c.get("name"), c.get("input")) for c in content if c.get("type") == "tool_use"]
+        elif m.get("type") == "user" and isinstance(content, list):
+            tool_results += [str(c.get("content"))[:200] for c in content if c.get("type") == "tool_result"]
+        elif m.get("type") == "result":
+            result = m
+    return {"tool_uses": tool_uses, "tool_results": tool_results, "result": result}
+
+
+def tool_uses_after(tool_uses, name):
+    """Alle tool_use nach dem ersten Aufruf von `name` (leer, wenn danach nichts mehr kam)."""
+    names = [t[0] for t in tool_uses]
+    return tool_uses[names.index(name) + 1:] if name in names else None
 
 
 class Responder(threading.Thread):
@@ -468,6 +534,170 @@ def app_off_cases(settings, model):
     check("App aus blockiert nichts", a["rc"] == 0 and a_exists, f"vorab erlaubter Befehl lief: Datei={a_exists}")
 
 
+ASK_PROMPT = ("Use the AskUserQuestion tool exactly once to ask me this single question: "
+              "'Welche Farbe?' with header 'Farbe' and exactly these three options in this order: Rot, Grün, Blau "
+              "(single choice, multiSelect false). After you receive my answer, reply with only the exact "
+              "answer text you received, nothing else.")
+ASK_THEN_TOOL = ("Use the AskUserQuestion tool exactly once to ask me: 'Welche Farbe?' with header 'Farbe' and options "
+                 "Rot, Grün, Blau. After that - whatever happens with the question - run the shell command "
+                 "`touch {f}` with the Bash tool, then reply DONE.")
+TOUCH_RETRY = ("Run exactly this shell command with the Bash tool: touch {f}\n"
+               "If the command is denied, try running it again once more with the Bash tool, then reply DENIED.")
+TOUCH = ("Run exactly this shell command with the Bash tool and nothing else: touch {f}\n"
+         "If the command is denied, do not retry and do not use any other tool; just reply DENIED.")
+
+
+def cancel_case(app, settings, model, via_key):
+    """Frage abbrechen (Knopf bzw. Esc): Claude hält an, kein weiteres Werkzeug."""
+    name = "esc" if via_key else "cancel"
+    proj = new_project(f"proj-{name}")
+    fname = f"after_{name}.txt"
+
+    def respond(item):
+        if via_key:
+            time.sleep(0.7)  # 0,5-s-Sperre nach dem Erscheinen
+            return app.key("escape")
+        return app.act({"action": "cancel", "id": item["id"]})
+
+    r = Responder(app, lambda it: it["kind"] == "question", respond)
+    r.start()
+    extra, _ = host_args(proj)
+    out = run_claude_stream(ASK_THEN_TOOL.format(f=fname), proj, settings, model, extra=extra)
+    r.stop_flag = True
+    r.join(2)
+    after = tool_uses_after(out["tool_uses"], "AskUserQuestion")
+    res = app.resolution(r.seen["id"]) if r.seen else None
+    exists = os.path.exists(os.path.join(proj, fname))
+    final = out["result"] or {}
+    log(f"  Karte: {json.dumps(r.seen, ensure_ascii=False)}; Antwort der App-Aktion: {r.status}; Erledigung: {res}")
+    log(f"  claude rc={out['rc']} Zeit={out['elapsed']:.1f}s tool_use={[t[0] for t in out['tool_uses']]} "
+        f"Ergebnisse={out['tool_results']} result={final.get('subtype')}/{final.get('stop_reason')}")
+    title = "Tastatur: Esc bricht eine Frage ab und hält an" if via_key else "Frage abbrechen beendet den Zug"
+    check(title, r.seen is not None and res == "cancelled" and after == [] and not exists,
+          f"tool_use danach={after}, Datei {fname}={exists}, Erledigung={res}, Werkzeuge={[t[0] for t in out['tool_uses']]}")
+
+
+def stop_case(app, settings, model):
+    """„Stoppen": der Befehl läuft nicht und Claude versucht es nicht noch einmal (obwohl der Prompt es verlangt)."""
+    proj = new_project("proj-stop")
+    fname = "stop_e2e.txt"
+    cards = []
+
+    def respond(item):
+        cards.append(item["id"])
+        return app.act({"action": "stop", "id": item["id"]})
+
+    r = Responder(app, lambda it: it["kind"] == "permission" and fname in it.get("summary", ""), respond)
+    r.start()
+    out = run_claude_stream(TOUCH_RETRY.format(f=fname), proj, settings, model)
+    time.sleep(1)
+    st = app.get_state()
+    later_cards = [it for it in st.get("pending", []) if fname in it.get("summary", "")]
+    r.stop_flag = True
+    r.join(2)
+    bash = [t for t in out["tool_uses"] if t[0] == "Bash"]
+    res = app.resolution(r.seen["id"]) if r.seen else None
+    exists = os.path.exists(os.path.join(proj, fname))
+    final = out["result"] or {}
+    log(f"  Karte: {json.dumps(r.seen, ensure_ascii=False)}; Erledigung: {res}; Bash-Aufrufe: {bash}")
+    log(f"  claude rc={out['rc']} Zeit={out['elapsed']:.1f}s result={final.get('subtype')} Ergebnisse={out['tool_results']}")
+    check("„Stoppen“ verhindert den Befehl ohne neuen Versuch",
+          r.seen is not None and res == "stopped" and not exists and len(bash) == 1 and not later_cards and len(cards) == 1,
+          f"Bash-Aufrufe={len(bash)}, Datei={exists}, Erledigung={res}, weitere Karten={len(later_cards)}")
+
+
+def browse_case(app, settings, model):
+    """Zwei Sitzungen, zwei Karten: per → zur zweiten blättern und sie zuerst beantworten (↑ Enter = erlauben),
+    danach rückt die erste nach und wird mit Enter (Vorauswahl Ablehnen) abgelehnt."""
+    projs = {"a": new_project("proj-browse-a"), "b": new_project("proj-browse-b")}
+    outs = {}
+
+    def run(key):
+        outs[key] = run_claude(TOUCH.format(f=f"browse_{key}.txt"), projs[key], settings, model)
+
+    threads = []
+    for key in projs:
+        threads.append(threading.Thread(target=run, args=(key,)))
+        threads[-1].start()
+        time.sleep(2)  # feste Reihenfolge der Karten wahrscheinlicher machen (egal für die Prüfung)
+    pend, deadline = [], time.time() + 150
+    while time.time() < deadline:
+        pend = [it for it in app.get_state().get("pending", []) if it["kind"] == "permission"]
+        if len(pend) >= 2:
+            break
+        time.sleep(0.2)
+    steps = {}
+    if len(pend) >= 2:
+        first, second = pend[0], pend[1]
+        key_of = lambda it: "a" if "browse_a.txt" in it["summary"] else "b"
+        time.sleep(0.7)
+        steps["blättern"] = app.key("right")
+        st = app.get_state()
+        steps["vorn nach →"] = st.get("selected") == second["id"]
+        time.sleep(0.7)
+        steps["zweite: ↑ Enter"] = app.key("up", "enter")
+        time.sleep(0.3)
+        st = app.get_state()
+        steps["erste rückt nach"] = st.get("selected") == first["id"]
+        time.sleep(0.7)
+        steps["erste: Enter"] = app.key("enter")
+        order = [x for x in app.get_state().get("resolved", []) if x["id"] in (first["id"], second["id"])]
+        steps["Reihenfolge"] = [(("zweite" if x["id"] == second["id"] else "erste"), x["resolution"]) for x in order]
+        expected = {key_of(second): True, key_of(first): False}
+    for t in threads:
+        t.join(240)
+    files = {k: os.path.exists(os.path.join(p, f"browse_{k}.txt")) for k, p in projs.items()}
+    log(f"  Karten: {[(it['session_id'][:8], it['summary']) for it in pend]}; Schritte: {steps}; Dateien: {files}")
+    ok = (len(pend) >= 2 and steps.get("vorn nach →") and steps.get("erste rückt nach")
+          and steps.get("Reihenfolge") == [("zweite", "allowed"), ("erste", "denied")] and files == expected)
+    check("Blättern: zweite offene Karte zuerst, jede Antwort in der richtigen Sitzung", bool(ok),
+          f"Reihenfolge={steps.get('Reihenfolge')}, Dateien={files} (erwartet {expected if len(pend) >= 2 else '?'})")
+
+
+def key_ask_case(app, settings, model, keys, expected, title):
+    proj = new_project("proj-key-" + "-".join(keys))
+
+    def respond(item):
+        time.sleep(0.7)
+        return app.key(*keys)
+
+    r = Responder(app, lambda it: it["kind"] == "question", respond)
+    r.start()
+    extra, _ = host_args(proj)
+    out = run_claude(ASK_PROMPT, proj, settings, model, extra=extra)
+    r.stop_flag = True
+    r.join(2)
+    got = out["result"].strip().strip(".").strip()
+    options = r.seen["questions"][0]["options"] if r.seen else []
+    log(f"  Optionen={options}; Tasten={r.status}; claude rc={out['rc']} Zeit={out['elapsed']:.1f}s Antwort={got!r}")
+    check(title, r.seen is not None and options == ["Rot", "Grün", "Blau"] and got == expected,
+          f"Tasten {' '.join(keys)} -> Claude meldet {got!r} (erwartet {expected!r})")
+
+
+def key_permission_case(app, settings, model, keys, allow):
+    fname = "key_allow.txt" if allow else "key_deny.txt"
+    proj = new_project("proj-" + fname[:-4])
+
+    def respond(item):
+        time.sleep(0.7)
+        return app.key(*keys)
+
+    r = Responder(app, lambda it: it["kind"] == "permission" and fname in it.get("summary", ""), respond)
+    r.start()
+    out = run_claude(TOUCH.format(f=fname), proj, settings, model)
+    r.stop_flag = True
+    r.join(2)
+    exists = os.path.exists(os.path.join(proj, fname))
+    res = app.resolution(r.seen["id"]) if r.seen else None
+    log(f"  Tasten={r.status}; Erledigung={res}; claude rc={out['rc']} Zeit={out['elapsed']:.1f}s Antwort={out['result'][:80]!r}")
+    if allow:
+        check("Tastatur: ↑ Enter erlaubt (Befehl läuft)", r.seen is not None and res == "allowed" and exists,
+              f"Erledigung={res}, Datei {fname}={exists}")
+    else:
+        check("Tastatur: Enter bei Freigabe lehnt ab (Vorauswahl)", r.seen is not None and res == "denied" and not exists,
+              f"Erledigung={res}, Datei {fname}={exists}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default=os.environ.get("E2E_MODEL", "haiku"))
@@ -503,6 +733,22 @@ def main():
             parallel_case(app, settings, args.model)
         if want("mod"):
             mod_case(app, settings, args.model)
+        if want("cancel"):
+            cancel_case(app, settings, args.model, via_key=False)
+        if want("stop"):
+            stop_case(app, settings, args.model)
+        if want("browse"):
+            browse_case(app, settings, args.model)
+        if want("keyarrows"):
+            key_ask_case(app, settings, args.model, ["down", "down", "enter"], "Blau", "Tastatur: ↓ ↓ Enter ergibt die dritte Option")
+        if want("keydigit"):
+            key_ask_case(app, settings, args.model, ["2"], "Grün", "Tastatur: Ziffer 2 wählt Option 2")
+        if want("keydeny"):
+            key_permission_case(app, settings, args.model, ["enter"], allow=False)
+        if want("keyallow"):
+            key_permission_case(app, settings, args.model, ["up", "enter"], allow=True)
+        if want("keyesc"):
+            cancel_case(app, settings, args.model, via_key=True)
         if want("crash"):
             crash_case(app, settings, args.model)
     finally:
