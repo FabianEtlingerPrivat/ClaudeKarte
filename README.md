@@ -67,7 +67,7 @@ Nichts davon passiert automatisch:
    ```
    Das Skript fügt nur ClaudeKarte-Einträge hinzu. Deine bestehenden Hooks (z. B. dein `SessionEnd`-Hook) bleiben unberührt; das prüft das Skript vor dem Schreiben. Die Datei bekommt danach die Rechte 0600, weil sie das Token enthält.
 4. Optional ein Anmeldeobjekt: Systemeinstellungen → Allgemein → Anmeldeobjekte → ClaudeKarte.
-5. Optional der Mod für „Antworten schreiben“: siehe [mod/karte-send/README.md](mod/karte-send/README.md). Er hieß im Plan „claude-karte-send“, aber `claude plugin validate` reserviert Namen mit `claude-` für Anthropic.
+5. Optional der Mod für „Antworten schreiben“: `scripts/install.sh --apply --with-mod`. Das trägt den Mod-Ordner in `env.CLAUDE_CODE_PLUGIN_DIRS` und das Token in `pluginConfigs.karte-send` ein, wieder mit Vorschau und Sicherung. Einzelheiten stehen in [mod/karte-send/README.md](mod/karte-send/README.md). Im Plan hieß der Mod „claude-karte-send“, aber `claude plugin validate` reserviert Namen mit `claude-` für Anthropic.
 
 ## Deinstallation
 
@@ -76,7 +76,7 @@ scripts/uninstall.sh            # Vorschau
 scripts/uninstall.sh --apply    # Sicherung, nachfragen, alle ClaudeKarte-Hooks entfernen
 ```
 
-Entfernt werden nur Einträge des Standardports 53210. Hast du die App mit einem anderen Port eingetragen, gib ihn an: `scripts/uninstall.sh --apply --port <n>`.
+Entfernt werden die Hooks und, falls eingetragen, der Mod (`CLAUDE_CODE_PLUGIN_DIRS`-Eintrag und `pluginConfigs.karte-send`). Hooks werden nur für den Standardport 53210 entfernt. Hast du die App mit einem anderen Port eingetragen, gib ihn an: `scripts/uninstall.sh --apply --port <n>`.
 
 Danach die App beenden und aus `/Applications` löschen, das Anmeldeobjekt entfernen und bei Bedarf `~/.claudekarte` löschen. Sicherungen der Settings liegen neben der Datei als `settings.json.claudekarte-backup-<Zeit>`.
 

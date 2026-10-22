@@ -243,6 +243,47 @@ class UninstallTests(Base):
         self.assertNotIn(old, out)
 
 
+class ModTests(Base):
+    def make_mod_dir(self):
+        mod = os.path.join(self.dir, "proj", "mod", "karte-send")
+        os.makedirs(os.path.join(mod, ".claude-plugin"))
+        with open(os.path.join(mod, ".claude-plugin", "plugin.json"), "w") as f:
+            f.write('{"name":"karte-send"}')
+        return mod
+
+    def test_install_with_mod_and_uninstall(self):
+        mod = self.make_mod_dir()
+        existing = dict(EXISTING, env={"CLAUDE_CODE_PLUGIN_DIRS": "/andere/plugins", "FOO": "bar"},
+                        pluginConfigs={"anderes": {"options": {"x": 1}}})
+        self.write_settings(existing)
+        rc, out = self.run_tool("install", "--apply", "--with-mod", "--mod-dir", mod)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn(TOKEN, out, "Token auch in pluginConfigs maskiert")
+        after = self.load()
+        self.assertEqual(after["env"]["CLAUDE_CODE_PLUGIN_DIRS"], "/andere/plugins:" + mod)
+        self.assertEqual(after["env"]["FOO"], "bar")
+        self.assertEqual(after["pluginConfigs"]["karte-send"], {"options": {"port": 53210, "token": TOKEN}})
+        self.assertEqual(after["pluginConfigs"]["anderes"], {"options": {"x": 1}})
+        # erneut: idempotent
+        rc, out = self.run_tool("install", "--apply", "--with-mod", "--mod-dir", mod)
+        self.assertIn("Keine Änderung", out)
+        rc, out = self.run_tool("uninstall", "--apply")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.load(), existing, "Deinstallation stellt alles wieder her")
+
+    def test_mod_only_settings_are_removed_completely(self):
+        mod = self.make_mod_dir()
+        self.write_settings({"model": "opus"})
+        self.run_tool("install", "--apply", "--with-mod", "--mod-dir", mod)
+        self.run_tool("uninstall", "--apply")
+        self.assertEqual(self.load(), {"model": "opus"})
+
+    def test_missing_mod_dir_is_refused(self):
+        self.write_settings(EXISTING)
+        with self.assertRaises(SystemExit):
+            self.run_tool("install", "--with-mod", "--mod-dir", os.path.join(self.dir, "fehlt"))
+
+
 class ConcurrencyTests(Base):
     def test_review_s4_concurrent_change_aborts(self):
         self.write_settings(EXISTING)

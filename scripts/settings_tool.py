@@ -7,6 +7,7 @@ oder `--yes`) wird geschrieben, und vorher wird immer eine Sicherung angelegt.
 
     scripts/install.sh                  # Vorschau für ~/.claude/settings.json
     scripts/install.sh --apply          # eintragen (fragt nach)
+    scripts/install.sh --apply --with-mod   # zusätzlich den Mod karte-send dauerhaft laden
     scripts/uninstall.sh                # Vorschau der Entfernung
     scripts/uninstall.sh --apply        # austragen (fragt nach)
     ... --settings <Datei>              # andere Datei (z. B. eine Kopie zum Üben)
@@ -115,12 +116,12 @@ def render(data):
     return json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 
-_TOKEN_IN_URL = re.compile(r"([?&]t=)[0-9a-f]{64}")
+_TOKEN_LIKE = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 
 
 def mask(text, token=None):
-    """Tokens in Hook-URLs nie anzeigen, egal ob neu, alt oder fremd."""
-    text = _TOKEN_IN_URL.sub(r"\1<TOKEN>", text)
+    """Tokens nie anzeigen (Hook-URLs, Mod-Optionen), egal ob neu, alt oder fremd."""
+    text = _TOKEN_LIKE.sub("<TOKEN>", text)
     return text.replace(token, "<TOKEN>") if token else text
 
 
@@ -131,9 +132,13 @@ def diff(before, after, path, token):
     return "".join(lines)
 
 
+def without_karte(settings, port):
+    return karte_hooks.remove_mod(karte_hooks.remove_karte(settings, port))
+
+
 def check_only_karte_changed(before, after, port):
-    """Sicherheitsnetz: ohne ClaudeKarte-Einträge (dieses Ports) müssen beide Fassungen gleich sein."""
-    if karte_hooks.remove_karte(before, port) != karte_hooks.remove_karte(after, port):
+    """Sicherheitsnetz: ohne ClaudeKarte-Einträge (Hooks dieses Ports, Mod) müssen beide Fassungen gleich sein."""
+    if without_karte(before, port) != without_karte(after, port):
         raise SystemExit("Abbruch: Die Änderung würde fremde Einstellungen berühren. Nichts geschrieben.")
 
 
@@ -178,6 +183,10 @@ def run(action, argv=None, stdin=sys.stdin, stdout=sys.stdout):
     parser.add_argument("--apply", action="store_true", help="wirklich schreiben (sonst nur Vorschau)")
     parser.add_argument("--yes", action="store_true", help="ohne Rückfrage schreiben (nur mit --apply)")
     parser.add_argument("--token-file", default=token_path())
+    parser.add_argument("--with-mod", action="store_true",
+                        help="install: zusätzlich den Mod karte-send dauerhaft laden (env + pluginConfigs)")
+    parser.add_argument("--mod-dir", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                          "mod", karte_hooks.MOD_NAME))
     args = parser.parse_args(argv)
     if not (1 <= args.port <= 65535):
         raise SystemExit("Ungültiger Port")
@@ -193,8 +202,12 @@ def run(action, argv=None, stdin=sys.stdin, stdout=sys.stdout):
             token = "0" * 64  # nur für die Vorschau; angezeigt wird <TOKEN>
             print(f"Hinweis: noch kein Token ({args.token_file}); die Vorschau zeigt einen Platzhalter.", file=stdout)
         after = karte_hooks.add_karte(before, args.port, token)
+        if args.with_mod:
+            if not os.path.isfile(os.path.join(args.mod_dir, ".claude-plugin", "plugin.json")):
+                raise SystemExit(f"Mod-Ordner nicht gefunden: {args.mod_dir}")
+            after = karte_hooks.add_mod(after, os.path.abspath(args.mod_dir), args.port, token)
     else:
-        after = karte_hooks.remove_karte(before, args.port)
+        after = karte_hooks.remove_mod(karte_hooks.remove_karte(before, args.port))
     check_only_karte_changed(before, after, args.port)
 
     after_text = render(after)

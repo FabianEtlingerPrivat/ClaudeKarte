@@ -2,6 +2,13 @@
 
 Alles hier ließ sich im automatischen Loop **nicht** prüfen und gilt deshalb noch nicht als erledigt. Hake ab, was klappt, und notiere Abweichungen direkt darunter.
 
+> **Stand 22.10.2026:** Claude hat die Installation nach deinem Ok erledigt:
+> - App in `/Applications`, läuft, Anmeldeobjekt eingetragen
+> - Hooks und Mod in `~/.claude/settings.json`; Sicherungen `settings.json.claudekarte-backup-20261022-095944` (Original) und `…-100053`
+> - geprüft: Die eingetragene URL antwortet mit 200, ein falsches Token wird mit 401 abgewiesen
+>
+> Die Punkte unten hakst du selbst ab.
+
 Vorbereitung (einmalig, nach deinem Ok, siehe README → Installation):
 
 - [ ] `scripts/build.sh` und `build/ClaudeKarte.app` nach `/Applications` kopiert
@@ -56,8 +63,7 @@ Vorbereitung (einmalig, nach deinem Ok, siehe README → Installation):
 
 ## 6. Antworten schreiben (Mod)
 
-- [ ] Mod für eine Sitzung laden: `claude --plugin-dir ~/Projekte/claude-karte/mod/karte-send`
-- [ ] `/config` → karte-send → Token = Inhalt von `~/.claudekarte/hook-token`
+- [ ] Der Mod ist dauerhaft eingetragen (`scripts/install.sh --apply --with-mod`). In einer neuen Sitzung prüfen, dass er geladen ist (`/plugin` oder `/config` zeigt „karte-send“) und keine Fehlerzeile erscheint
 - [ ] Nach einer Antwort von Claude zeigt die „Fertig“-Karte das Feld „Antwort an Claude …“. Text tippen, Enter: Der Text erscheint als deine Eingabe in der Sitzung
 - [ ] Nach `/clear` funktioniert es weiterhin
 - [ ] Ohne Mod zeigt die „Fertig“-Karte den Hinweis statt des Textfelds

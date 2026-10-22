@@ -96,3 +96,45 @@ def add_karte(settings, port, token):
         hooks.setdefault(event, [])
         hooks[event].extend(groups)
     return result
+
+
+# --- Mod karte-send ---------------------------------------------------------
+
+MOD_NAME = "karte-send"
+PLUGIN_DIRS_VAR = "CLAUDE_CODE_PLUGIN_DIRS"
+
+
+def _is_mod_dir(path, mod_dir=None):
+    path = path.rstrip("/")
+    return (mod_dir is not None and path == mod_dir.rstrip("/")) or path.endswith("/mod/" + MOD_NAME)
+
+
+def add_mod(settings, mod_dir, port, token):
+    """Lädt den Mod dauerhaft (env CLAUDE_CODE_PLUGIN_DIRS) und setzt seine Optionen (pluginConfigs)."""
+    result = remove_mod(settings, mod_dir)
+    env = result.setdefault("env", {})
+    dirs = [d for d in str(env.get(PLUGIN_DIRS_VAR, "")).split(":") if d]
+    dirs.append(mod_dir)
+    env[PLUGIN_DIRS_VAR] = ":".join(dirs)
+    result.setdefault("pluginConfigs", {})[MOD_NAME] = {"options": {"port": int(port), "token": token}}
+    return result
+
+
+def remove_mod(settings, mod_dir=None):
+    """Entfernt nur die Einträge des Mods; andere Plugin-Ordner und Optionen bleiben."""
+    result = copy.deepcopy(settings)
+    env = result.get("env")
+    if isinstance(env, dict) and isinstance(env.get(PLUGIN_DIRS_VAR), str):
+        dirs = [d for d in env[PLUGIN_DIRS_VAR].split(":") if d and not _is_mod_dir(d, mod_dir)]
+        if dirs:
+            env[PLUGIN_DIRS_VAR] = ":".join(dirs)
+        else:
+            del env[PLUGIN_DIRS_VAR]
+        if not env:
+            del result["env"]
+    configs = result.get("pluginConfigs")
+    if isinstance(configs, dict) and MOD_NAME in configs:
+        del configs[MOD_NAME]
+        if not configs:
+            del result["pluginConfigs"]
+    return result
