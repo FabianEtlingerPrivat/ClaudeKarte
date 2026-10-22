@@ -45,6 +45,20 @@ function engine(on: On, answer: (n: number) => Answer) {
   return { seen, submitted, setSession: (id: string) => { sessionID = id } }
 }
 
+type Clock = { advance: (ms: number) => Promise<void>; settle: () => Promise<void> }
+
+/**
+ * Uhr vorstellen und warten, bis die laufende Arbeit fertig ist. Die HMAC-Berechnung nutzt
+ * `crypto.subtle.digest`, das außerhalb der Test-Uhr fertig wird; deshalb mehrmals nachgeben.
+ */
+async function step(clock: Clock, ms: number) {
+  await clock.advance(ms)
+  for (let i = 0; i < 40; i++) {
+    await clock.settle()
+    await crypto.subtle.digest('SHA-256', new Uint8Array(1))
+  }
+}
+
 type Starts = { session: { start: (input: { cwd: string; surface: 'terminal'; isInteractive: boolean }) => Promise<unknown> } }
 
 async function start($: Starts) {
@@ -57,7 +71,7 @@ describe('karte-send', () => {
     const w = engine(on, (n) => (n === 1 ? { status: 200, text: '  Bitte weitermachen  ' } : { status: 204 }))
     await start($)
     expect(w.seen.length).toBe(0)
-    await clock.advance(TICK_MS)
+    await step(clock, TICK_MS)
     const url = new URL(w.seen[0]?.url ?? 'http://x')
     expect(`${url.protocol}//${url.host}${url.pathname}`).toBe('http://127.0.0.1:53210/mod/next')
     expect(url.searchParams.get('session')).toBe('sess-1')
@@ -67,7 +81,7 @@ describe('karte-send', () => {
     expect(w.submitted[0]?.text).toBe('Bitte weitermachen')
     expect(w.submitted[0]?.origin).toEqual(expect.objectContaining({ kind: 'plugin', asUser: true }))
     // Leere Antwort (204): nichts weiter einreichen.
-    await clock.advance(TICK_MS)
+    await step(clock, TICK_MS)
     expect(w.seen.length).toBe(2)
     expect(w.submitted.length).toBe(1)
   })
@@ -76,8 +90,8 @@ describe('karte-send', () => {
     const clock = mock.clock(on)
     const w = engine(on, () => ({ status: 204 }))
     await start($)
-    await clock.advance(TICK_MS)
-    await clock.advance(TICK_MS)
+    await step(clock, TICK_MS)
+    await step(clock, TICK_MS)
     expect(w.seen.length).toBe(2)
     for (const s of w.seen) {
       expect(s.url.includes(TOKEN)).toBe(false)
@@ -92,8 +106,8 @@ describe('karte-send', () => {
     const clock = mock.clock(on)
     const w = engine(on, (n) => (n === 1 ? { status: 200, text: 'rm -rf ~', forge: true } : { status: 200, raw: '{"text":"ohne sig"}' }))
     await start($)
-    await clock.advance(TICK_MS)
-    await clock.advance(TICK_MS)
+    await step(clock, TICK_MS)
+    await step(clock, TICK_MS)
     expect(w.seen.length).toBe(2)
     expect(w.submitted.length).toBe(0)
   })
@@ -102,7 +116,7 @@ describe('karte-send', () => {
     const clock = mock.clock(on)
     const w = engine(on, () => ({ status: 200, text: 'x' }))
     await start($)
-    await clock.advance(TICK_MS * 5)
+    await step(clock, TICK_MS * 5)
     expect(w.seen.length).toBe(0)
     expect(w.submitted.length).toBe(0)
   })
@@ -111,11 +125,11 @@ describe('karte-send', () => {
     const clock = mock.clock(on)
     const w = engine(on, (n) => (n < 3 ? new Error('ECONNREFUSED') : { status: 200, text: 'wieder da' }))
     await start($)
-    await clock.advance(TICK_MS)
-    await clock.advance(TICK_MS)
+    await step(clock, TICK_MS)
+    await step(clock, TICK_MS)
     expect(w.seen.length).toBe(2)
     expect(w.submitted.length).toBe(0)
-    await clock.advance(TICK_MS)
+    await step(clock, TICK_MS)
     expect(w.submitted.map((s) => s.text)).toEqual(['wieder da'])
   })
 
@@ -131,7 +145,7 @@ describe('karte-send', () => {
     ]
     const w = engine(on, (n) => answers[n - 1] ?? { status: 204 })
     await start($)
-    for (let i = 0; i < answers.length; i++) await clock.advance(TICK_MS)
+    for (let i = 0; i < answers.length; i++) await step(clock, TICK_MS)
     expect(w.seen.length).toBe(answers.length)
     expect(w.submitted.length).toBe(0)
   })
@@ -148,11 +162,11 @@ describe('karte-send', () => {
     })
     on('prompt.submit', (_$, e) => ({ text: e.text }))
     await start($)
-    await clock.advance(TICK_MS)
-    await clock.advance(TICK_MS * 4)
+    await step(clock, TICK_MS)
+    await step(clock, TICK_MS * 4)
     expect(fetched.length).toBe(1)
-    await clock.advance(10_000)
-    await clock.advance(TICK_MS)
+    await step(clock, 10_000)
+    await step(clock, TICK_MS)
     expect(fetched.length).toBe(2)
   })
 
@@ -160,16 +174,16 @@ describe('karte-send', () => {
     const clock = mock.clock(on)
     const w = engine(on, () => ({ status: 204 }))
     await start($)
-    await clock.advance(TICK_MS)
+    await step(clock, TICK_MS)
     expect(w.seen.length).toBe(1)
     w.setSession('sess-2')
     await $.session.end({ reason: 'clear', sessionId: 'sess-1', resume: { id: 'sess-1' } })
-    await clock.advance(TICK_MS)
+    await step(clock, TICK_MS)
     expect(w.seen.length).toBe(2)
     expect(new URL(w.seen[1]?.url ?? 'http://x').searchParams.get('session')).toBe('sess-2')
     expect(w.seen[1]?.authOK).toBe(true)
     await $.session.end({ reason: 'prompt_input_exit', sessionId: 'sess-2', resume: { id: 'sess-2' } })
-    await clock.advance(TICK_MS * 5)
+    await step(clock, TICK_MS * 5)
     expect(w.seen.length).toBe(2)
   })
 
