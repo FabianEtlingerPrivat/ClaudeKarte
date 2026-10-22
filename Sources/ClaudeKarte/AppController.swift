@@ -661,6 +661,11 @@ final class AppController: NSObject {
         default:
             break
         }
+        // Nie eine echte Karte vorn lassen, während eine Demo läuft: Ein Klick „für die Demo“ träfe sonst sie.
+        if let current = store.current, !demoSessions.contains(current.sessionID),
+           let demo = store.queue.first(where: { demoSessions.contains($0.sessionID) }) {
+            store.select(demo.id)
+        }
     }
 
     /// Holt die Demo-Karte der Sitzung `sid` nach vorn. Demos wirken so nie auf echte offene Karten.
