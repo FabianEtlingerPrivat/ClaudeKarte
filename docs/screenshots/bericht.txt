@@ -1,12 +1,25 @@
 Bildschirm: (0.0, 0.0, 1470.0, 956.0), Notch: (645.5, 924.0, 179.0, 32.0), echte Notch: true
 Panel-Rahmen: (481.0, 236.0, 508.0, 720.0)
-01-freigabe: Karte (Pixel) (56.0, 0.0, 903.0, 429.0), Bild 1016x1440
+01-freigabe: Karte (Pixel) (56.0, 0.0, 903.0, 509.0), Bild 1016x1440
 02-frage: Karte (Pixel) (56.0, 0.0, 903.0, 743.0), Bild 1016x1440
 03-frage-text: Karte (Pixel) (56.0, 0.0, 903.0, 759.0), Bild 1016x1440
-04-gefahr: Karte (Pixel) (56.0, 0.0, 903.0, 431.0), Bild 1016x1440
+04-gefahr: Karte (Pixel) (56.0, 0.0, 903.0, 511.0), Bild 1016x1440
 05-fertig: Karte (Pixel) (56.0, 0.0, 903.0, 325.0), Bild 1016x1440
-06-warteschlange: Karte (Pixel) (56.0, 0.0, 903.0, 527.0), Bild 1016x1440
+06-warteschlange: Karte (Pixel) (56.0, 0.0, 903.0, 611.0), Bild 1016x1440
 07-sitzungen: Karte (Pixel) (56.0, 0.0, 903.0, 459.0), Bild 1016x1440
-08-lang: Karte (Pixel) (56.0, 0.0, 903.0, 775.0), Bild 1016x1440
-09-breit: Karte (Pixel) (56.0, 0.0, 903.0, 725.0), Bild 1016x1440
+08-lang: Karte (Pixel) (56.0, 0.0, 903.0, 855.0), Bild 1016x1440
+09-breit: Karte (Pixel) (56.0, 0.0, 903.0, 805.0), Bild 1016x1440
+10-frage-abbrechen: Karte (Pixel) (56.0, 0.0, 905.0, 743.0), Bild 1016x1440
+11-freigabe-stoppen: Karte (Pixel) (56.0, 0.0, 905.0, 509.0), Bild 1016x1440
+12-blaettern: Karte (Pixel) (56.0, 0.0, 903.0, 519.0), Bild 1016x1440
+13-menueleiste: Knopf (47.0, 22.0), Bild (31.0, 18.0), Schablone false, Hinweis "ClaudeKarte: 3 offen"
+Menü (MenuModel): 3 offen, Zahl 3, wartet true
+  website – wartet auf dich · 1 offen
+      Datei schreiben: /Users/fabianetlinger/Projekte/website/inde …
+  notizen-sync – wartet auf dich · 1 offen
+    ✓ Befehl ausführen: python3 sync.py --dry-run
+  claude-karte – wartet auf dich · 1 offen
+      Frage: Welche Akzentfarbe soll die Karte bekommen?
+Fokus-Probe: vorn vorher com.apple.Terminal; mit Fokus: Panel Key-Window true, App aktiv true, vorn com.apple.Terminal; nach Abgabe: Panel Key-Window false, App aktiv false (nach 0,5 s false), Key-Window der App keins, vorn com.apple.Terminal
+Kürzel-Probe: RegisterEventHotKey(⌃⌥␣) = 0 (0 = noErr), aktiv true
 99-eingeklappt: Karte (Pixel) (342.0, 0.0, 333.0, 55.0)

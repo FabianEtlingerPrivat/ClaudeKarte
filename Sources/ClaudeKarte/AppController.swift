@@ -193,6 +193,7 @@ final class AppController: NSObject {
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.presentation.keyboardFocus = false }
         }
+        if options.screenshotsDir != nil { presentation.hotKeyDisplay = HotKeySpec.standard.display }
         guard !options.noHotKey else {
             hotKeyProblem = "Kürzel aus (--no-hotkey)"
             return
@@ -207,6 +208,7 @@ final class AppController: NSObject {
         let key = GlobalHotKey(spec: spec) { [weak self] in self?.hotKeyPressed() }
         if key.isActive {
             hotKey = key
+            presentation.hotKeyDisplay = spec.display
         } else {
             hotKeyProblem = "Kürzel \(spec.display) nicht verfügbar (Fehler \(key.status))"
             key.unregister()
@@ -397,23 +399,41 @@ final class AppController: NSObject {
             symbol = "bubble.left"
         }
         guard let button = statusItem?.button else { return }
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: KarteInfo.name)
-        image?.isTemplate = true
-        button.image = image
-        // Orange, solange etwas wartet; daneben die Zahl offener Karten.
-        let orange = NSColor.systemOrange
-        button.contentTintColor = model.isWaiting ? orange : nil
-        if let badge = model.badge {
-            button.imagePosition = .imageLeading
-            button.attributedTitle = NSAttributedString(string: " \(badge)", attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
-                .foregroundColor: orange,
-            ])
-        } else {
+        button.title = ""
+        if model.isWaiting {
+            // Farbiges Bild (keine Schablone): orangefarbenes Symbol und daneben die Zahl offener Karten.
+            button.image = Self.badgeImage(symbol: symbol, badge: model.badge)
             button.imagePosition = .imageOnly
-            button.attributedTitle = NSAttributedString(string: "")
+        } else {
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: KarteInfo.name)
+            image?.isTemplate = true
+            button.image = image
         }
         button.toolTip = model.pendingCount > 0 ? "\(KarteInfo.name): \(model.pendingCount) offen" : KarteInfo.name
+        button.setAccessibilityLabel(model.pendingCount > 0 ? "\(KarteInfo.name), \(model.pendingCount) offen" : KarteInfo.name)
+    }
+
+    static func badgeImage(symbol: String, badge: String?) -> NSImage {
+        let orange = NSColor.systemOrange
+        // Zwei Farben, damit das Ausrufezeichen in der Blase sichtbar bleibt.
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium).applying(.init(paletteColors: [.white, orange]))
+        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        let text = badge.map {
+            NSAttributedString(string: $0, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold), .foregroundColor: orange])
+        }
+        let iconSize = icon?.size ?? CGSize(width: 16, height: 16)
+        let textSize = text?.size() ?? .zero
+        let height: CGFloat = 18
+        let size = CGSize(width: ceil(iconSize.width + (text != nil ? 3 + textSize.width : 0)), height: height)
+        let image = NSImage(size: size, flipped: false) { _ in
+            icon?.draw(in: CGRect(x: 0, y: (height - iconSize.height) / 2, width: iconSize.width, height: iconSize.height))
+            text?.draw(at: CGPoint(x: iconSize.width + 3, y: (height - textSize.height) / 2))
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = KarteInfo.name
+        return image
     }
 
     /// Für Screenshots: der Menüleisten-Knopf.
@@ -487,6 +507,9 @@ final class AppController: NSObject {
         ("sitzungen", "Demo mehrere Sitzungen"),
         ("lang", "Demo langer Befehl (versteckter Teil)"),
         ("breit", "Demo breite Schriftzeichen"),
+        ("frage-abbrechen", "Demo Frage mit Abbrechen und Tastatur"),
+        ("freigabe-stoppen", "Demo Freigabe mit Stoppen und Tastatur"),
+        ("blaettern", "Demo Blättern (3 Projekte)"),
     ]
 
     @objc private func demoAction(_ sender: NSMenuItem) {
@@ -510,6 +533,7 @@ final class AppController: NSObject {
     }
 
     func clearDemo() {
+        releaseFocus()
         for item in store.queue where demoSessions.contains(item.sessionID) {
             store.passThrough(item.id)
         }
@@ -548,6 +572,32 @@ final class AppController: NSObject {
                     interaction[id].customText[0] = "Lieber Orange, passend zum Logo"
                 }
             }
+        case "frage-abbrechen":
+            store.receiveQuestion(input(.preToolUse, tool: "AskUserQuestion", json: Self.demoQuestion), sink: discard)
+            if let item = store.current {
+                // Zweite Option per Tastatur markiert.
+                _ = interaction[item.id].keyDown(.down, isRepeat: false, card: item.kind, shownAt: .distantPast, now: Date())
+            }
+            showDemoFocus()
+        case "freigabe-stoppen":
+            store.receivePermission(input(.permissionRequest, tool: "Bash",
+                json: #"{"command":"git push origin main","description":"Änderungen hochladen"}"#), sink: discard)
+            showDemoFocus()
+        case "blaettern":
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let cards: [(String, String, String, String)] = [
+                ("demo-b-a", "\(home)/Projekte/website", "Write", #"{"file_path":"\#(home)/Projekte/website/index.html","content":"<h1>Hallo</h1>"}"#),
+                ("demo-b-b", "\(home)/Projekte/notizen-sync", "Bash", #"{"command":"python3 sync.py --dry-run","description":"Sync testen"}"#),
+                ("demo-b-c", cwd, "AskUserQuestion", Self.demoQuestion),
+            ]
+            for (id, dir, tool, json) in cards {
+                demoSessions.insert(id)
+                var h = HookInput(sessionID: id, event: tool == "AskUserQuestion" ? .preToolUse : .permissionRequest, cwd: dir)
+                h.toolName = tool
+                h.toolInput = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+                if tool == "AskUserQuestion" { store.receiveQuestion(h, sink: discard) } else { store.receivePermission(h, sink: discard) }
+            }
+            store.selectNext()
         case "fertig":
             store.receiveStatus(input(.stop).with {
                 $0.lastAssistantMessage = "Ich habe die Karten-Animation überarbeitet: Die Karte klappt jetzt mit einer Feder aus der Notch auf, und alle 75 Tests laufen grün."
@@ -591,6 +641,16 @@ final class AppController: NSObject {
             presentation.showOverview = true
         default:
             break
+        }
+    }
+
+    /// Demo mit Tastatur-Fokus. Für Screenshots nur sichtbar, ohne Key-Window zu werden
+    /// (damit ein Testlauf nie Tasten des Nutzers abfängt).
+    private func showDemoFocus() {
+        if options.screenshotsDir != nil {
+            presentation.keyboardFocus = true
+        } else {
+            takeFocus()
         }
     }
 

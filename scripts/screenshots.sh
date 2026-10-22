@@ -9,7 +9,7 @@ PORT="${PORT:-53298}"
 [[ -x "$APP" ]] || "$ROOT/scripts/build.sh"
 rm -rf "$OUT"
 mkdir -p "$ROOT/.work/home"
-CLAUDEKARTE_HOME="$ROOT/.work/home" "$APP" --port "$PORT" --screenshots "$OUT" &
+CLAUDEKARTE_HOME="$ROOT/.work/home" "$APP" --port "$PORT" --no-hotkey --screenshots "$OUT" &
 PID=$!
 for _ in $(seq 1 90); do
     kill -0 "$PID" 2>/dev/null || break

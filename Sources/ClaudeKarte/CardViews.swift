@@ -32,6 +32,8 @@ final class PresentationState {
     var notice: Notice?
     /// Die Karte hat den Tastatur-Fokus (nur über das globale Kürzel).
     var keyboardFocus = false
+    /// Anzeige des Kürzels, z. B. „⌃⌥␣"; `nil`, wenn es nicht aktiv ist.
+    var hotKeyDisplay: String?
 }
 
 /// Wichtiger Hinweis der App selbst (bleibt stehen, bis er geschlossen wird).
@@ -112,6 +114,14 @@ struct CardRootView: View {
                 .fill(Color.black)
                 .shadow(color: .black.opacity(expanded ? 0.5 : 0), radius: 16, y: 8)
         )
+        .overlay {
+            // Leuchtrand: die Karte hat den Tastatur-Fokus.
+            if presentation.keyboardFocus, current?.pendingID != nil {
+                let shape = CardShape(ear: Layout.earRadius, bottom: Layout.bottomRadius)
+                shape.stroke(FocusGlow.color.opacity(0.35), lineWidth: 9).blur(radius: 3)
+                shape.stroke(FocusGlow.color, lineWidth: 3)
+            }
+        }
         .clipShape(CardShape(ear: expanded ? Layout.earRadius : 0, bottom: expanded ? Layout.bottomRadius : 8))
         .opacity(expanded || geometry.hasNotch ? 1 : 0)
         .onHover { ui.isHovering = $0 }
@@ -162,13 +172,16 @@ struct CardContent: View {
         switch display {
         case .pending(let item, let index, let total):
             VStack(alignment: .leading, spacing: 12) {
-                CardHeader(project: item.projectName, agent: item.agentType, counter: total > 1 ? "\(index + 1) von \(total)" : nil,
-                           status: .waiting, ns: ns)
+                CardHeader(project: item.projectName, agent: item.agentType, status: .waiting, ns: ns,
+                           pager: total > 1 ? Pager(index: index, total: total,
+                                                    previous: { actions.perform(item.id, .previous) },
+                                                    next: { actions.perform(item.id, .next) }) : nil)
+                let keys = KeyHints(focused: presentation.keyboardFocus, hotKey: presentation.hotKeyDisplay, canPage: total > 1)
                 switch item.kind {
                 case .permission(let card):
-                    PermissionView(item: item, card: card, interaction: interaction, actions: actions)
+                    PermissionView(item: item, card: card, interaction: interaction, actions: actions, keys: keys)
                 case .question(let card):
-                    QuestionView(item: item, card: card, interaction: interaction, actions: actions)
+                    QuestionView(item: item, card: card, interaction: interaction, actions: actions, keys: keys)
                 }
             }
         case .finished(let card, let modConnected):
@@ -195,12 +208,20 @@ enum StatusTone {
     }
 }
 
+/// Blättern zwischen offenen Karten: „‹ 1 von 3 ›".
+struct Pager {
+    var index: Int
+    var total: Int
+    var previous: () -> Void
+    var next: () -> Void
+}
+
 struct CardHeader: View {
     let project: String
     let agent: String?
-    let counter: String?
     let status: StatusTone
     let ns: Namespace.ID
+    var pager: Pager?
 
     var body: some View {
         HStack(spacing: 7) {
@@ -218,21 +239,89 @@ struct CardHeader: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            if let counter {
-                Text(counter)
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.55))
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Capsule().fill(Color.white.opacity(0.1)))
+            if let pager {
+                HStack(spacing: 0) {
+                    pagerButton("chevron.left", enabled: pager.index > 0, help: "Vorige Karte (←)", action: pager.previous)
+                    Text("\(pager.index + 1) von \(pager.total)")
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.7))
+                        .padding(.horizontal, 2)
+                    pagerButton("chevron.right", enabled: pager.index + 1 < pager.total, help: "Nächste Karte (→)", action: pager.next)
+                }
+                .padding(.horizontal, 2).padding(.vertical, 1)
+                .background(Capsule().fill(Color.white.opacity(0.1)))
+            }
+        }
+    }
+
+    private func pagerButton(_ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white.opacity(enabled ? 0.85 : 0.25))
+                .frame(width: 20, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help(help)
+    }
+}
+
+enum FocusGlow {
+    static let color = Color(red: 0.42, green: 0.66, blue: 1.0)
+}
+
+/// Was die Fußzeile zur Tastatur sagt.
+struct KeyHints {
+    var focused: Bool
+    var hotKey: String?
+    var canPage: Bool
+
+    func text(_ parts: [String]) -> String? {
+        guard focused else { return hotKey.map { "\($0) Tastatur" } }
+        return (parts + (canPage ? ["← → blättern"] : [])).joined(separator: " · ")
+    }
+}
+
+/// Fußzeile: links Knöpfe ohne Entscheidung über den Befehl, rechts die Tasten.
+struct CardFooter<Leading: View>: View {
+    let hint: String?
+    @ViewBuilder let leading: () -> Leading
+
+    var body: some View {
+        HStack(spacing: 8) {
+            leading()
+            Spacer(minLength: 6)
+            if let hint {
+                Text(hint)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.42))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
         }
     }
 }
 
-enum PillKind { case primary, secondary, danger, quiet }
+/// Ring um die per Tastatur markierte Wahl (für Ansichten, die kein `Button` sind).
+struct KeyboardMark: ViewModifier {
+    var active: Bool
+    func body(content: Content) -> some View {
+        content.overlay {
+            if active {
+                Capsule(style: .circular).inset(by: 1.25).stroke(FocusGlow.color, lineWidth: 2.5)
+            }
+        }
+    }
+}
+
+enum PillKind { case primary, secondary, danger, stop, quiet }
 
 struct PillButtonStyle: ButtonStyle {
     var kind: PillKind
+    /// Per Tastatur markiert (Ring im Knopf; außerhalb würde macOS ihn abschneiden).
+    var marked = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -241,6 +330,7 @@ struct PillButtonStyle: ButtonStyle {
             .padding(.vertical, 7)
             .foregroundStyle(foreground)
             .background(Capsule().fill(background.opacity(configuration.isPressed ? 0.75 : 1)))
+            .overlay { if marked { Capsule(style: .circular).inset(by: 1.25).stroke(FocusGlow.color, lineWidth: 2.5) } }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .contentShape(Capsule())
@@ -251,6 +341,7 @@ struct PillButtonStyle: ButtonStyle {
         case .primary: .black
         case .secondary: .white
         case .danger: .white
+        case .stop: Color(red: 1.0, green: 0.42, blue: 0.38)
         case .quiet: .white.opacity(0.55)
         }
     }
@@ -260,6 +351,7 @@ struct PillButtonStyle: ButtonStyle {
         case .primary: .white
         case .secondary: .white.opacity(0.14)
         case .danger: Color(red: 0.92, green: 0.22, blue: 0.2)
+        case .stop: Color(red: 0.92, green: 0.22, blue: 0.2).opacity(0.18)
         case .quiet: .clear
         }
     }
@@ -269,6 +361,8 @@ struct PillButtonStyle: ButtonStyle {
 struct HoldToConfirmButton: View {
     let title: String
     let duration: Double
+    /// Enter wird gerade gehalten (Tastatur); füllt den Balken wie die gedrückte Maus.
+    var keyHolding = false
     let action: () -> Void
     @State private var progress: CGFloat = 0
     @State private var fired = false
@@ -299,6 +393,11 @@ struct HoldToConfirmButton: View {
                     progress = pressing ? 1 : 0
                 }
             }
+            .onChange(of: keyHolding) { _, holding in
+                withAnimation(holding ? .linear(duration: duration) : .easeOut(duration: 0.2)) {
+                    progress = holding ? 1 : 0
+                }
+            }
             .accessibilityLabel(Text(title))
             .accessibilityAddTraits(.isButton)
     }
@@ -322,6 +421,7 @@ struct PermissionView: View {
     let card: PermissionCard
     let interaction: CardInteraction
     let actions: CardActions
+    let keys: KeyHints
     @State private var summaryHeight: CGFloat = 0
     @State private var previewHeight: CGFloat = 0
 
@@ -403,21 +503,30 @@ struct PermissionView: View {
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            let state = interaction[item.id]
+            let marked = keys.focused ? state.choice : nil
             HStack(spacing: 8) {
-                Button("Im Terminal") { actions.perform(item.id, .terminal) }
-                    .buttonStyle(PillButtonStyle(kind: .quiet))
-                    .help("Karte schließen und in Claude Code selbst entscheiden")
+                Button("Stoppen") { actions.perform(item.id, .stop) }
+                    .buttonStyle(PillButtonStyle(kind: .stop, marked: marked == .stop))
+                    .help("Ablehnen und Claude anhalten")
                 Spacer()
                 Button("Ablehnen") { actions.perform(item.id, .deny) }
-                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .buttonStyle(PillButtonStyle(kind: .secondary, marked: marked == .deny))
                 if mustHold {
-                    HoldToConfirmButton(title: "Halten zum Erlauben", duration: CardKeyboard.holdDuration) { actions.perform(item.id, .allow) }
+                    HoldToConfirmButton(title: "Halten zum Erlauben", duration: CardKeyboard.holdDuration,
+                                        keyHolding: state.isHolding) { actions.perform(item.id, .allow) }
+                        .modifier(KeyboardMark(active: marked == .allow))
                 } else {
                     Button("Erlauben") { actions.perform(item.id, .allow) }
-                        .buttonStyle(PillButtonStyle(kind: .primary))
+                        .buttonStyle(PillButtonStyle(kind: .primary, marked: marked == .allow))
                 }
             }
             .padding(.top, 2)
+            CardFooter(hint: keys.text(["↑↓ wählen", state.choice == .allow && mustHold ? "↵ halten" : "↵ bestätigen", "esc stoppen"])) {
+                Button("Im Terminal") { actions.perform(item.id, .terminal) }
+                    .buttonStyle(PillButtonStyle(kind: .quiet, marked: marked == .terminal))
+                    .help("Karte schließen und in Claude Code selbst entscheiden")
+            }
         }
         // Die Tastatur muss wissen, ob der gemessene Inhalt höher ist als sichtbar (dann nur Halten).
         .onChange(of: measuredOverflow, initial: true) { _, overflow in
@@ -455,6 +564,7 @@ struct QuestionView: View {
     let card: QuestionCard
     let interaction: CardInteraction
     let actions: CardActions
+    let keys: KeyHints
 
     var body: some View {
         let state = interaction[item.id]
@@ -484,19 +594,19 @@ struct QuestionView: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 6) {
                 ForEach(Array(q.options.enumerated()), id: \.offset) { n, option in
-                    OptionRow(option: option, multi: q.multiSelect, selected: state.isSelected(option.label, page: index)) {
+                    OptionRow(option: option, multi: q.multiSelect, selected: state.isSelected(option.label, page: index),
+                              number: keys.focused ? n + 1 : nil, marked: keys.focused && state.cursor == n) {
                         run(interaction[item.id].clickOption(n, card: card, now: Date()))
                     }
                 }
             }
-            CustomAnswerField(item: item, card: card, interaction: interaction, index: index) {
+            CustomAnswerField(item: item, card: card, interaction: interaction, index: index,
+                              marked: keys.focused && state.cursor == q.options.count) {
                 run(interaction[item.id].submitCustom(card: card, now: Date()))
             }
-            HStack(spacing: 8) {
-                Button("Im Terminal") { actions.perform(item.id, .terminal) }
-                    .buttonStyle(PillButtonStyle(kind: .quiet))
-                Spacer()
-                if q.multiSelect {
+            if q.multiSelect {
+                HStack {
+                    Spacer()
                     let empty = !q.options.contains { state.isSelected($0.label, page: index) }
                     Button(index + 1 < card.questions.count ? "Weiter" : "Senden") {
                         run(interaction[item.id].submitSelection(card: card, now: Date()))
@@ -506,7 +616,21 @@ struct QuestionView: View {
                     .opacity(empty ? 0.4 : 1)
                 }
             }
+            CardFooter(hint: hint(q, state: state, index: index)) {
+                Button("Im Terminal") { actions.perform(item.id, .terminal) }
+                    .buttonStyle(PillButtonStyle(kind: .quiet))
+                    .help("Karte schließen und in Claude Code selbst antworten")
+                Button("Abbrechen") { actions.perform(item.id, .cancel) }
+                    .buttonStyle(PillButtonStyle(kind: .secondary))
+                    .help("Frage abbrechen und Claude anhalten (wie Esc)")
+            }
         }
+    }
+
+    private func hint(_ q: Question, state: CardKeyboard, index: Int) -> String? {
+        if keys.focused, state.isCustomActive(page: index) { return "↵ senden · esc Feld verlassen" }
+        let n = q.options.count
+        return keys.text(["↑↓", n > 1 ? "1–\(n)" : "1"] + (q.multiSelect ? ["␣ umschalten"] : []) + ["↵ senden", "esc abbrechen"])
     }
 
     private func run(_ command: CardKeyboard.Command) {
@@ -518,12 +642,23 @@ struct OptionRow: View {
     let option: QuestionOption
     let multi: Bool
     let selected: Bool
+    /// Ziffer für die Tastatur (nur mit Fokus).
+    var number: Int?
+    /// Per Tastatur markiert.
+    var marked = false
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 10) {
+                if let number {
+                    Text("\(number)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(marked ? 0.9 : 0.45))
+                        .frame(width: 10)
+                        .padding(.top, 2)
+                }
                 Image(systemName: multi ? (selected ? "checkmark.square.fill" : "square") : (selected ? "largecircle.fill.circle" : "circle"))
                     .font(.system(size: 14))
                     .foregroundStyle(selected ? Color.white : Color.white.opacity(0.45))
@@ -544,7 +679,9 @@ struct OptionRow: View {
             .padding(.horizontal, 11).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(selected ? 0.2 : (hover ? 0.12 : 0.07))))
+                .fill(Color.white.opacity(selected ? 0.2 : (hover || marked ? 0.12 : 0.07))))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(marked ? FocusGlow.color : .clear, lineWidth: 1.5))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -558,6 +695,7 @@ struct CustomAnswerField: View {
     let card: QuestionCard
     let interaction: CardInteraction
     let index: Int
+    var marked = false
     let submit: () -> Void
     @FocusState private var focused: Bool
 
@@ -593,8 +731,10 @@ struct CustomAnswerField: View {
                     Image(systemName: "square.and.pencil").font(.system(size: 12))
                     Text("Eigene Antwort …").font(.system(size: 12.5))
                 }
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(.white.opacity(marked ? 0.9 : 0.6))
                 .padding(.horizontal, 11).padding(.vertical, 6)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(marked ? FocusGlow.color : .clear, lineWidth: 1.5))
             }
             .buttonStyle(.plain)
         }

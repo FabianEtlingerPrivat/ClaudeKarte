@@ -35,6 +35,41 @@ struct ScreenshotRunner {
                 write(context, to: directory.appendingPathComponent("\(name)-kontext.png"))
             }
         }
+        // Menüleisten-Knopf mit Zahl (3 offene Karten) und der Inhalt des Menüs.
+        controller.showDemo("blaettern")
+        try? await Task.sleep(for: .milliseconds(900))
+        let menuName = String(format: "%02d-menueleiste", states.count + 1)
+        if let button = controller.statusButton, let rep = captureStatusButton(button) {
+            write(rep, to: directory.appendingPathComponent("\(menuName).png"))
+            report.append("\(menuName): Knopf \(button.bounds.size), Bild \(button.image?.size ?? .zero), Schablone \(button.image?.isTemplate ?? true), Hinweis \"\(button.toolTip ?? "")\"")
+        } else {
+            report.append("\(menuName): FEHLER beim Abbild des Menüleisten-Knopfs")
+        }
+        let model = MenuModel.make(store: controller.store)
+        report.append("Menü (MenuModel): \(model.pendingCount) offen, Zahl \(model.badge ?? "-"), wartet \(model.isWaiting)")
+        for session in model.sessions {
+            report.append("  \(session.title)")
+            for card in session.cards { report.append("    \(card.isSelected ? "✓" : " ") \(card.title)") }
+        }
+        // Fokus-Probe: dasselbe takeFocus/releaseFocus wie beim globalen Kürzel (wenige Millisekunden).
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
+        controller.takeFocus()
+        try? await Task.sleep(for: .milliseconds(150))
+        let keyWhileFocused = controller.notchPanel.isKeyWindow
+        let activeWhileFocused = NSApp.isActive
+        let frontWhileFocused = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
+        controller.releaseFocus()
+        try? await Task.sleep(for: .milliseconds(150))
+        let activeAfter = NSApp.isActive
+        try? await Task.sleep(for: .milliseconds(500))
+        report.append("Fokus-Probe: vorn vorher \(front); mit Fokus: Panel Key-Window \(keyWhileFocused), App aktiv \(activeWhileFocused), vorn \(frontWhileFocused); "
+            + "nach Abgabe: Panel Key-Window \(controller.notchPanel.isKeyWindow), App aktiv \(activeAfter) (nach 0,5 s \(NSApp.isActive)), "
+            + "Key-Window der App \(NSApp.keyWindow.map { "\($0)" } ?? "keins"), vorn \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?")")
+        // Anmeldung des Standard-Kürzels ohne Bedienungshilfen-Recht (sofort wieder abgemeldet).
+        let probe = GlobalHotKey(spec: .standard) {}
+        report.append("Kürzel-Probe: RegisterEventHotKey(\(HotKeySpec.standard.display)) = \(probe.status) (0 = noErr), aktiv \(probe.isActive)")
+        probe.unregister()
+
         controller.clearDemo()
         try? await Task.sleep(for: .milliseconds(800))
         if let rep = capturePanel() {
@@ -53,6 +88,27 @@ struct ScreenshotRunner {
         view.displayIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: rep)
+        return rep
+    }
+
+    /// Abbild des Menüleisten-Knopfs (`cacheDisplay`) auf einem nachgezeichneten dunklen Menüleisten-Streifen.
+    private func captureStatusButton(_ button: NSStatusBarButton) -> NSBitmapImageRep? {
+        button.layoutSubtreeIfNeeded()
+        guard let raw = button.bitmapImageRepForCachingDisplay(in: button.bounds) else { return nil }
+        button.cacheDisplay(in: button.bounds, to: raw)
+        let pad: CGFloat = 10, scale: CGFloat = 2
+        let size = CGSize(width: button.bounds.width + 2 * pad, height: max(button.bounds.height, 24) + 2 * pad)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(white: 0.16, alpha: 1).setFill()
+        CGRect(origin: .zero, size: size).fill()
+        raw.draw(in: CGRect(x: pad, y: (size.height - button.bounds.height) / 2, width: button.bounds.width, height: button.bounds.height),
+                 from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         return rep
     }
 
