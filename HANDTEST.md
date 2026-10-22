@@ -86,7 +86,13 @@ Vorbereitung (einmalig, nach deinem Ok, siehe README → Installation):
 
 ## v2: Tastatur, Abbrechen, Stoppen, Blättern, Menü
 
-Voraussetzung: v2 ist installiert. Das passiert erst nach deinem ausdrücklichen Ok: App beenden, `build/ClaudeKarte.app` nach `/Applications` kopieren, neu starten. Die Hooks in `settings.json` bleiben unverändert. Automatisch geprüft sind Logik, Antwortformate und `claude -p` (siehe [ABNAHME-V2.md](ABNAHME-V2.md)). Was hier steht, gilt erst als erledigt, wenn du es abgehakt hast.
+> **Stand 22.10.2026, 11:24:** v2 ist nach deinem Ok installiert. Commit `cdd4307`, Build von 11:17.
+> - v1 sauber beendet; Sicherung unter `.work/ClaudeKarte-v1-backup.app`
+> - v2 nach `/Applications` kopiert und gestartet; Binärdatei identisch mit `build/`, Signatur gültig
+> - `settings.json` und `~/.claudekarte/hook-token` unverändert
+> - geprüft: gültiges Token 404 (unbekannter Weg) bzw. 422 (kaputter Hook-Body), falsches Token 401, Test-API aus (404)
+>
+> Zurück zu v1: App beenden, `.work/ClaudeKarte-v1-backup.app` nach `/Applications/ClaudeKarte.app` kopieren, starten. Automatisch geprüft sind Logik, Antwortformate und `claude -p` (siehe [ABNAHME-V2.md](ABNAHME-V2.md)). Was hier steht, gilt erst als erledigt, wenn du es abgehakt hast.
 
 ### 9. Echtes Menü
 
