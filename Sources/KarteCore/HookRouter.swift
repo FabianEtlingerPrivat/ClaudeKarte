@@ -126,6 +126,8 @@ enum TestAPI {
             case .allowed: text = "allowed"
             case .denied: text = "denied"
             case .answered: text = "answered"
+            case .cancelled: text = "cancelled"
+            case .stopped: text = "stopped"
             case .passedThrough(let reason): text = "passedThrough:\(reason.rawValue)"
             }
             return .object(["id": .string(entry.id.uuidString), "resolution": .string(text)])
@@ -152,6 +154,8 @@ enum TestAPI {
         case "allow": ok = store.allow(id)
         case "deny": ok = store.deny(id)
         case "terminal": ok = store.passThrough(id)
+        case "stop": ok = store.denyAndStop(id)
+        case "cancel": ok = store.cancelQuestion(id)
         case "answer":
             let answers = (v["answers"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
             ok = store.answer(id, answers: answers)

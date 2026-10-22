@@ -220,6 +220,10 @@ public enum Resolution: Sendable, Equatable {
     case allowed
     case denied
     case answered([String: String])
+    /// Frage abgebrochen: abgelehnt und Claude angehalten.
+    case cancelled
+    /// Freigabe abgelehnt und Claude angehalten.
+    case stopped
     /// Keine Entscheidung der App: Claude Code macht normal weiter.
     case passedThrough(PassReason)
 
@@ -236,13 +240,16 @@ public struct StoreConfig: Sendable {
     /// Wie lange ein Mod als verbunden gilt.
     public var modFreshness: TimeInterval
     public var denyMessage: String
+    public var stopMessage: String
 
     public init(holdTimeout: Duration = .seconds(580), maxPollWait: Duration = .seconds(25), modFreshness: TimeInterval = 60,
-                denyMessage: String = "Abgelehnt in ClaudeKarte.") {
+                denyMessage: String = "Abgelehnt in ClaudeKarte.",
+                stopMessage: String = "Abgelehnt in ClaudeKarte. Der Nutzer hat Claude angehalten.") {
         self.holdTimeout = holdTimeout
         self.maxPollWait = maxPollWait
         self.modFreshness = modFreshness
         self.denyMessage = denyMessage
+        self.stopMessage = stopMessage
     }
 }
 
@@ -360,6 +367,25 @@ public final class KarteStore {
     public func deny(_ id: UUID, message: String? = nil) -> Bool {
         guard let item = item(id), case .permission = item.kind else { return false }
         return resolve(id, .denied, body: HookReply.permissionDeny(message: message ?? config.denyMessage))
+    }
+
+    /// „Stoppen": ablehnen und Claude anhalten.
+    @discardableResult
+    public func denyAndStop(_ id: UUID) -> Bool {
+        guard let item = item(id), case .permission = item.kind else { return false }
+        return resolve(id, .stopped, body: HookReply.permissionDenyAndStop(message: config.stopMessage))
+    }
+
+    /// Frage abbrechen (wie Esc in Claude Code): ablehnen und Claude anhalten.
+    @discardableResult
+    public func cancelQuestion(_ id: UUID) -> Bool {
+        guard let item = item(id), case .question = item.kind else { return false }
+        return resolve(id, .cancelled, body: HookReply.askCancel())
+    }
+
+    /// Zahl der offenen Karten einer Sitzung.
+    public func pendingCount(sessionID: String) -> Int {
+        queue.reduce(0) { $0 + ($1.sessionID == sessionID ? 1 : 0) }
     }
 
     /// Antworten auf eine Frage. Schlüssel: Frage-Text; Wert: Antwort (Mehrfachauswahl mit „, " verbunden).
@@ -541,6 +567,8 @@ public final class KarteStore {
         if !hasPending(sessionID: item.sessionID), sessions[item.sessionID]?.phase == .waiting {
             switch resolution {
             case .allowed, .answered: sessions[item.sessionID]?.phase = .working
+            // Claude hält an; ein Stop-Hook kommt danach nicht mehr.
+            case .cancelled, .stopped: sessions[item.sessionID]?.phase = .idle
             default: break
             }
         }

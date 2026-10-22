@@ -186,6 +186,28 @@ public enum HookReply {
         ])])
     }
 
+    /// „Stoppen": ablehnen und Claude anhalten (`interrupt` gilt laut Doku nur für `deny`).
+    public static func permissionDenyAndStop(message: String) -> Data {
+        encode(["hookSpecificOutput": .object([
+            "hookEventName": .string("PermissionRequest"),
+            "decision": .object(["behavior": .string("deny"), "message": .string(message), "interrupt": .bool(true)]),
+        ])])
+    }
+
+    /// Frage abbrechen wie Esc in Claude Code: das Werkzeug ablehnen und Claude anhalten
+    /// (`continue: false` beendet laut Doku die Verarbeitung, auch bei PreToolUse).
+    public static func askCancel() -> Data {
+        encode([
+            "continue": .bool(false),
+            "stopReason": .string("Frage in ClaudeKarte abgebrochen."),
+            "hookSpecificOutput": .object([
+                "hookEventName": .string("PreToolUse"),
+                "permissionDecision": .string("deny"),
+                "permissionDecisionReason": .string("Der Nutzer hat die Frage abgebrochen."),
+            ]),
+        ])
+    }
+
     /// Antwort auf eine `AskUserQuestion`: die ursprünglichen `questions`
     /// unverändert plus `answers` (Frage-Text → Antwort).
     public static func askAnswer(originalInput: JSONValue, answers: [String: String]) -> Data {
