@@ -1,0 +1,96 @@
+import Foundation
+
+/// Inhalt des Menüleisten-Menüs (rein und testbar; die App baut daraus das `NSMenu`).
+///
+/// Je Sitzung: Projekt, Status mit Werkzeug und „N offen", darunter ihre offenen Karten.
+/// Alle Texte sind einzeilig, gekürzt und gesäubert (`TextTools.display`).
+public struct MenuModel: Sendable, Equatable {
+    public struct Card: Sendable, Equatable {
+        public var id: UUID
+        public var title: String
+        public var isSelected: Bool
+    }
+
+    public struct Session: Sendable, Equatable {
+        public var id: String
+        public var project: String
+        public var status: String
+        public var pendingCount: Int
+        public var cards: [Card]
+        /// Weitere offene Karten, die nicht einzeln aufgeführt werden.
+        public var hiddenCards: Int
+
+        /// Kopfzeile, z. B. „claude-karte – wartet auf dich · 2 offen".
+        public var title: String {
+            "\(project) – \(status)" + (pendingCount > 0 ? " · \(pendingCount) offen" : "")
+        }
+    }
+
+    public static let maxSessions = 8
+    public static let maxCardsPerSession = 5
+    static let titleChars = 60
+
+    public var pendingCount: Int
+    /// Etwas wartet auf den Nutzer (offene Karte oder Sitzung im Zustand „wartet").
+    public var isWaiting: Bool
+    public var sessions: [Session]
+    /// Sitzungen ohne offene Karte, die nicht mehr aufgeführt werden.
+    public var hiddenSessions: Int
+
+    /// Zahl neben dem Menüleisten-Symbol (nur wenn etwas offen ist).
+    public var badge: String? {
+        pendingCount > 0 ? (pendingCount > 99 ? "99+" : "\(pendingCount)") : nil
+    }
+
+    public static func make(sessions: [SessionInfo], queue: [PendingItem], selectedID: UUID?) -> MenuModel {
+        // Sitzungen mit offenen Karten zuerst (in der Reihenfolge ihrer ältesten Karte), dann nach letzter Aktivität.
+        var order: [String] = []
+        for item in queue where !order.contains(item.sessionID) { order.append(item.sessionID) }
+        let known = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        let rest = sessions.sorted { $0.lastActivity > $1.lastActivity }.map(\.id).filter { !order.contains($0) }
+        var result: [Session] = []
+        var hidden = 0
+        for sid in order + rest {
+            let items = queue.filter { $0.sessionID == sid }
+            if items.isEmpty && result.count >= maxSessions {
+                hidden += 1
+                continue
+            }
+            let info = known[sid]
+            let project = info?.projectName ?? items.first?.projectName ?? "Claude"
+            let status = info?.statusText ?? "wartet auf dich"
+            result.append(Session(
+                id: sid,
+                project: text(project, 40),
+                status: text(status, 50),
+                pendingCount: items.count,
+                cards: items.prefix(maxCardsPerSession).map { Card(id: $0.id, title: cardTitle($0), isSelected: $0.id == selectedID) },
+                hiddenCards: max(0, items.count - maxCardsPerSession)))
+        }
+        let waiting = !queue.isEmpty || sessions.contains { $0.phase == .waiting }
+        return MenuModel(pendingCount: queue.count, isWaiting: waiting, sessions: result, hiddenSessions: hidden)
+    }
+
+    @MainActor
+    public static func make(store: KarteStore) -> MenuModel {
+        make(sessions: Array(store.sessions.values), queue: store.queue, selectedID: store.current?.id)
+    }
+
+    /// Einzeiliger Titel einer offenen Karte, z. B. „Befehl ausführen: git status" oder „Frage: Welche Farbe?".
+    public static func cardTitle(_ item: PendingItem) -> String {
+        let agent = item.agentType.map { "\($0): " } ?? ""
+        switch item.kind {
+        case .permission(let card):
+            return text(agent + card.title + ": " + card.summary, titleChars)
+        case .question(let card):
+            let more = card.questions.count > 1 ? " (+\(card.questions.count - 1))" : ""
+            return text(agent + "Frage: " + (card.questions.first?.question ?? ""), titleChars) + more
+        }
+    }
+
+    /// Eine Zeile: gesäubert (Steuer-, Richtungs- und unsichtbare Zeichen sichtbar ersetzt) und gekürzt.
+    static func text(_ s: String, _ maxChars: Int) -> String {
+        let flat = TextTools.sanitize(s, showRuns: true).replacingOccurrences(of: "\n", with: " ⏎ ")
+        return TextTools.display(flat, maxChars: maxChars, maxLines: 1)
+    }
+}

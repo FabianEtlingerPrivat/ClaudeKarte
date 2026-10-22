@@ -384,9 +384,10 @@ final class AppController: NSObject {
     }
 
     private func updateStatusIcon() {
+        let model = MenuModel.make(store: store)
         let sessions = store.sessions.values
         let symbol: String
-        if !store.queue.isEmpty || sessions.contains(where: { $0.phase == .waiting }) {
+        if model.isWaiting {
             symbol = "exclamationmark.bubble.fill"
         } else if sessions.contains(where: { $0.phase == .working }) {
             symbol = "ellipsis.bubble.fill"
@@ -395,37 +396,61 @@ final class AppController: NSObject {
         } else {
             symbol = "bubble.left"
         }
-        statusItem?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: KarteInfo.name)
+        guard let button = statusItem?.button else { return }
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: KarteInfo.name)
+        image?.isTemplate = true
+        button.image = image
+        // Orange, solange etwas wartet; daneben die Zahl offener Karten.
+        let orange = NSColor.systemOrange
+        button.contentTintColor = model.isWaiting ? orange : nil
+        if let badge = model.badge {
+            button.imagePosition = .imageLeading
+            button.attributedTitle = NSAttributedString(string: " \(badge)", attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
+                .foregroundColor: orange,
+            ])
+        } else {
+            button.imagePosition = .imageOnly
+            button.attributedTitle = NSAttributedString(string: "")
+        }
+        button.toolTip = model.pendingCount > 0 ? "\(KarteInfo.name): \(model.pendingCount) offen" : KarteInfo.name
     }
+
+    /// Für Screenshots: der Menüleisten-Knopf.
+    var statusButton: NSStatusBarButton? { statusItem?.button }
 
     private func rebuildMenu() {
         let menu = NSMenu()
-        let title = NSMenuItem(title: "\(KarteInfo.name) \(KarteInfo.version)", action: nil, keyEquivalent: "")
-        title.isEnabled = false
-        menu.addItem(title)
-        let serverLine = serverError ?? (server.map { "Server: 127.0.0.1:\($0.boundPort)" + (options.testAPI ? " (Test-API an)" : "") } ?? "Server startet …")
-        let serverItem = NSMenuItem(title: serverLine, action: nil, keyEquivalent: "")
-        serverItem.isEnabled = false
-        menu.addItem(serverItem)
+        menu.autoenablesItems = false
+        func info(_ text: String, indent: Int = 0) {
+            let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            item.indentationLevel = indent
+            menu.addItem(item)
+        }
+        info("\(KarteInfo.name) \(KarteInfo.version)")
+        info(serverError ?? (server.map { "Server: 127.0.0.1:\($0.boundPort)" + (options.testAPI ? " (Test-API an)" : "") } ?? "Server startet …"))
+        info(hotKeyProblem ?? "Tastatur: \(hotKeySpec?.display ?? "⌃⌥␣") holt den Fokus · ↑↓ ↵ esc ← →")
         menu.addItem(.separator())
 
-        let sessions = store.sortedSessions
-        if sessions.isEmpty {
-            let none = NSMenuItem(title: "Keine Sitzungen", action: nil, keyEquivalent: "")
-            none.isEnabled = false
-            menu.addItem(none)
-        } else {
-            for s in sessions.prefix(8) {
-                let item = NSMenuItem(title: "\(s.projectName) – \(s.statusText)", action: nil, keyEquivalent: "")
-                item.isEnabled = false
+        let model = MenuModel.make(store: store)
+        if model.sessions.isEmpty {
+            info("Keine Sitzungen")
+        }
+        for session in model.sessions {
+            info(session.title)
+            for card in session.cards {
+                let item = NSMenuItem(title: card.title, action: #selector(selectCardAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = card.id.uuidString
+                item.indentationLevel = 1
+                item.state = card.isSelected ? .on : .off
+                item.toolTip = "Diese Karte nach vorn holen"
                 menu.addItem(item)
             }
+            if session.hiddenCards > 0 { info("+ \(session.hiddenCards) weitere", indent: 1) }
         }
-        if !store.queue.isEmpty {
-            let pending = NSMenuItem(title: "Offen: \(store.queue.count)", action: nil, keyEquivalent: "")
-            pending.isEnabled = false
-            menu.addItem(pending)
-        }
+        if model.hiddenSessions > 0 { info("+ \(model.hiddenSessions) weitere Sitzungen") }
         let overview = NSMenuItem(title: "Sitzungen unter der Notch zeigen", action: #selector(showOverviewAction), keyEquivalent: "")
         overview.target = self
         menu.addItem(overview)
@@ -467,6 +492,13 @@ final class AppController: NSObject {
     @objc private func demoAction(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         showDemo(key)
+    }
+
+    /// Klick auf eine offene Karte im Menü: genau diese nach vorn holen.
+    @objc private func selectCardAction(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String, let id = UUID(uuidString: text), store.select(id) else { return }
+        presentation.showOverview = false
+        panel.orderFrontRegardless()
     }
 
     @objc private func showOverviewAction() {
