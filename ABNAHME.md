@@ -173,6 +173,8 @@ $ claude plugin test mod/karte-send
 Exit-Code: 0
 ```
 
+Bei der Schlussprüfung schlug ein Mod-Test gelegentlich fehl (etwa 1 von 5 Läufen). Ursache war der Test, nicht der Mod: Die HMAC-Berechnung wird außerhalb der simulierten Test-Uhr fertig, und der Test prüfte manchmal zu früh. Seit dem Fix wartet der Test nach jedem Uhr-Schritt darauf. Beleg: `Fehlläufe: 0 von 30`, ebenfalls in `docs/belege/05-mod.txt`. Die Swift-Tests liefen 15-mal hintereinander ohne Fehler.
+
 Der Validator meldet genau die vier geplanten Aufrufe: `$.http.fetch`, `$.prompt.submit`, `$.session.id`, `$.clock.every`. Der Validator gibt dazu zwei Hinweise, die das Ergebnis nicht ändern: Für das Plugin-Verzeichnis fehle eine Marketplace-Installationszeile im README, und `hooks.json` nenne ein Code-Modul. Der Mod soll nicht veröffentlicht werden.
 
 Eine Typprüfung mit `tsc` habe ich nicht gemacht: TypeScript ist nicht installiert, und ein Download war nicht erlaubt. Der Mod läuft aber echt, das zeigt der Ende-zu-Ende-Fall „Antworten schreiben über den Mod“ unter Punkt 3.

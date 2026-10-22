@@ -1,4 +1,4 @@
-# 2026-10-22 01:51:25 · Commit 082c2c7 · claude plugin validate mod/karte-send
+# 2026-10-22 08:58:49 · Commit 400bae4 · claude plugin validate mod/karte-send
 2.1.306 (Claude Code)
 Validating plugin manifest: /Users/fabianetlinger/Projekte/claude-karte/mod/karte-send/.claude-plugin/plugin.json
 
@@ -25,21 +25,24 @@ The directory also runs a safety scan and a policy review that this command does
 ✔ Validation passed
 Exit-Code: 0
 
-# 2026-10-22 01:51:26 · Commit 082c2c7 · claude plugin test mod/karte-send
+# 2026-10-22 08:58:50 · Commit 400bae4 · claude plugin test mod/karte-send
 
 tests/register.test.ts:
-(pass) karte-send > reicht eine signierte Nachricht der App als eigene Eingabe ein [24.59ms]
-(pass) karte-send > das Token steht nie in der Anfrage, jeder Abruf hat einen neuen Zufallswert [11.41ms]
-(pass) karte-send > gefälschte Nachrichten (fremdes Programm auf dem Port) werden nicht eingereicht [10.25ms]
-(pass) karte-send > ohne Token fragt der Mod nie nach [7.41ms]
-(pass) karte-send > App nicht erreichbar: still bleiben und später neu versuchen [12.00ms]
-(pass) karte-send > falsche oder fremde Antworten werden nicht eingereicht [15.74ms]
-(pass) karte-send > nie zwei Abrufe gleichzeitig [78.39ms]
-(pass) karte-send > nach dem Sitzungsende ist Schluss, nach /clear geht es mit neuer ID weiter [10.50ms]
-(pass) karte-send > HMAC-SHA256 stimmt mit RFC 4231 überein [0.44ms]
-(pass) karte-send > Signatur passt zur App (gleiches Format und gleiche Werte) [0.49ms]
+(pass) karte-send > reicht eine signierte Nachricht der App als eigene Eingabe ein [36.70ms]
+(pass) karte-send > das Token steht nie in der Anfrage, jeder Abruf hat einen neuen Zufallswert [11.90ms]
+(pass) karte-send > gefälschte Nachrichten (fremdes Programm auf dem Port) werden nicht eingereicht [12.43ms]
+(pass) karte-send > ohne Token fragt der Mod nie nach [8.71ms]
+(pass) karte-send > App nicht erreichbar: still bleiben und später neu versuchen [14.25ms]
+(pass) karte-send > falsche oder fremde Antworten werden nicht eingereicht [19.39ms]
+(pass) karte-send > nie zwei Abrufe gleichzeitig [895.42ms]
+(pass) karte-send > nach dem Sitzungsende ist Schluss, nach /clear geht es mit neuer ID weiter [37.81ms]
+(pass) karte-send > HMAC-SHA256 stimmt mit RFC 4231 überein [0.72ms]
+(pass) karte-send > Signatur passt zur App (gleiches Format und gleiche Werte) [0.61ms]
 
  10 pass
  0 fail
-Ran 10 tests across 1 file. [0.32s]
+Ran 10 tests across 1 file. [1.23s]
 Exit-Code: 0
+
+# Stabilität: 30 Läufe von claude plugin test nach dem Fix
+Fehlläufe: 0 von 30
