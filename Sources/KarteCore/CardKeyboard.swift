@@ -4,7 +4,9 @@ import Foundation
 /// Tastatur-Logik als reine Zustandsmaschine. Bedienung wie in Claude Code:
 ///
 /// - Freigabe: ↑↓ wählt Erlauben / Ablehnen / Stoppen / Im Terminal, Enter bestätigt.
-///   Vorauswahl ist Ablehnen. Muss gehalten werden (`mustHold`), erlaubt Enter erst nach 1,2 s.
+///   Vorauswahl ist Ablehnen. Muss gehalten werden (`mustHold`), erlaubt erst das Loslassen von
+///   Enter nach mindestens 1,2 s Halten (gemessen mit den Zeitstempeln der Tastenereignisse).
+///   Kommt kein Loslassen an (Fokuswechsel, Taste mit ⌘), wird nie erlaubt.
 /// - Frage: ↑↓ wählt die Zeile, 1–4 wählt direkt, Leertaste schaltet bei Mehrfachauswahl um,
 ///   Enter sendet; die letzte Zeile „Eigene Antwort …" öffnet das Textfeld.
 /// - Esc bricht ab (Frage: abbrechen und anhalten, Freigabe: stoppen), ← → blättert.
@@ -51,6 +53,8 @@ public struct CardKeyboard: Sendable, Equatable {
         /// Die Taste gehört dem offenen Textfeld.
         case passToTextField
         case holdStarted, holdCancelled
+        /// Lange genug gehalten: Loslassen erlaubt jetzt.
+        case holdReady
         // Entscheidungen und Blättern (führt die App bzw. `CardInteraction` aus):
         case allow, deny, stop, terminal, cancel
         case answer([String: String])
@@ -77,6 +81,7 @@ public struct CardKeyboard: Sendable, Equatable {
             case .passToTextField: "passToTextField"
             case .holdStarted: "holdStarted"
             case .holdCancelled: "holdCancelled"
+            case .holdReady: "holdReady"
             case .allow: "allow"
             case .deny: "deny"
             case .stop: "stop"
@@ -102,8 +107,10 @@ public struct CardKeyboard: Sendable, Equatable {
     public var customText: [Int: String] = [:]
     public private(set) var customActive: [Int: Bool] = [:]
     public private(set) var answers: [String: String] = [:]
-    /// Seit wann Enter auf „Erlauben" gehalten wird.
+    /// Seit wann Enter auf „Erlauben" gehalten wird (Zeit des Tastenereignisses).
     public private(set) var holdStartedAt: Date?
+    /// Lange genug gehalten (nur Anzeige; erlaubt wird erst beim Loslassen).
+    public private(set) var holdReady = false
     /// Wann zur aktuellen Frage gewechselt wurde (Sperre wie beim Kartenwechsel).
     public private(set) var pageShownAt = Date.distantPast
     /// Die Karte hat gemessen, dass der Inhalt höher ist als sichtbar: Erlauben nur per Halten.
@@ -132,35 +139,47 @@ public struct CardKeyboard: Sendable, Equatable {
         }
     }
 
-    /// Taste losgelassen: beendet das Halten von Enter (erlaubt nur, wenn lange genug gehalten).
+    /// Taste losgelassen: Erst das Loslassen von Enter nach mindestens 1,2 s Halten erlaubt.
+    /// `now` ist die Zeit des Tastenereignisses.
     public mutating func keyUp(_ key: Key, shownAt: Date, now: Date) -> Command {
         guard key == .enter, let start = holdStartedAt else { return .ignored }
         holdStartedAt = nil
+        holdReady = false
+        // Nur ein Halten, das auf dieser Karte (seit sie vorn steht) begonnen hat.
         return start >= shownAt && now.timeIntervalSince(start) >= Self.holdDuration ? .allow : .holdCancelled
     }
 
-    /// Zeitgeber während des Haltens: nach 1,2 s wird erlaubt.
+    /// Zeitgeber während des Haltens: zeigt nach 1,2 s an, dass Loslassen erlaubt. Erlaubt nie selbst.
     public mutating func tick(shownAt: Date, now: Date) -> Command {
         guard let start = holdStartedAt else { return .ignored }
-        // Nur ein Halten, das auf dieser Karte (seit sie vorn steht) begonnen hat.
         guard start >= shownAt else {
             holdStartedAt = nil
+            holdReady = false
             return .holdCancelled
         }
-        guard now.timeIntervalSince(start) >= Self.holdDuration else { return .ignored }
-        holdStartedAt = nil
-        return .allow
+        guard !holdReady, now.timeIntervalSince(start) >= Self.holdDuration else { return .ignored }
+        holdReady = true
+        return .holdReady
     }
 
-    /// Die Karte kommt (wieder) nach vorn: ein altes Halten zählt nicht.
+    /// Halten abbrechen (Fokus verloren, Fokus abgegeben, Kürzel). `true`, wenn gehalten wurde.
+    @discardableResult
+    public mutating func cancelHold() -> Bool {
+        defer { holdStartedAt = nil; holdReady = false }
+        return holdStartedAt != nil
+    }
+
+    /// Die Karte kommt (wieder) nach vorn bzw. bekommt den Fokus: Ein altes Halten zählt nicht,
+    /// und bei Freigaben gilt wieder die Vorauswahl Ablehnen (eine unsichtbare alte Wahl soll nie überraschen).
     public mutating func appeared() {
-        holdStartedAt = nil
+        cancelHold()
+        choice = .deny
     }
 
     private mutating func permissionKeyDown(_ key: Key, isRepeat: Bool, card: PermissionCard, shownAt: Date, now: Date) -> Command {
         if holdStartedAt != nil {
             if key == .enter { return .ignored } // Wiederholungen beim Halten
-            holdStartedAt = nil
+            cancelHold()
             return .holdCancelled
         }
         switch key {

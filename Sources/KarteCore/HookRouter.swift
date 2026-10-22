@@ -175,6 +175,7 @@ enum TestAPI {
     }
 
     /// `{"action":"key","key":"down"}`, optional `"repeat": true` und `"phase": "press" | "down" | "up"`.
+    /// Halten: `phase: down`, warten, `phase: up` (erlaubt wird erst beim Loslassen).
     /// Wirkt auf die vorn gezeigte Karte wie die Tastatur, inklusive Sperre und Halten.
     @MainActor
     static func key(_ v: JSONValue, store: KarteStore, interaction: CardInteraction?) -> HTTPResponse {

@@ -22,7 +22,8 @@ final class NotchPanel: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
         ignoresMouseEvents = true
-        // Ein Klick auf einen Knopf macht das Panel nicht zum Key-Window (nur ein Textfeld braucht das).
+        // Ein Klick auf einen Knopf macht das Panel nicht zum Key-Window (nur ein Klick ins Textfeld,
+        // siehe FirstClickHostingView).
         // So landet ohne das globale Kürzel nie eine Taste auf der Karte.
         becomesKeyOnlyIfNeeded = true
     }
@@ -50,6 +51,9 @@ final class NotchPanel: NSPanel {
 /// Hosting-View, die den ersten Klick sofort an die Knöpfe weitergibt.
 final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // NSHostingView meldet hier `true`, sobald irgendwo ein Textfeld ist; dann machte jeder Klick auf einen
+    // Knopf das Panel zum Key-Window. Nur das Textfeld selbst (eigene AppKit-Ansicht) darf das verlangen.
+    override var needsPanelToBecomeKey: Bool { false }
 }
 
 enum Layout {

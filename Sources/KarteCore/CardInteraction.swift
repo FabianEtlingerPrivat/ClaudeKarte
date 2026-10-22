@@ -33,24 +33,38 @@ public final class CardInteraction {
     }
 
     /// Taste gedrückt (auf die vorn gezeigte Karte). Führt Entscheidungen und Blättern aus.
+    /// `at`: Zeit des Tastenereignisses (für Sperre und Halten), sonst jetzt.
     @discardableResult
-    public func keyDown(_ key: CardKeyboard.Key, isRepeat: Bool) -> CardKeyboard.Command {
+    public func keyDown(_ key: CardKeyboard.Key, isRepeat: Bool, at time: Date? = nil) -> CardKeyboard.Command {
         guard let item = currentAppeared() else { return .ignored }
-        let command = self[item.id].keyDown(key, isRepeat: isRepeat, card: item.kind, shownAt: store.currentShownAt, now: now())
+        let command = self[item.id].keyDown(key, isRepeat: isRepeat, card: item.kind, shownAt: store.currentShownAt, now: time ?? now())
         if command == .holdStarted { scheduleHoldTick(for: item.id) }
         if command == .holdCancelled { holdTask?.cancel() }
         perform(command, on: item.id)
         return command
     }
 
-    /// Taste losgelassen.
+    /// Taste losgelassen. Nur hier kann ein Halten zu „Erlauben" werden.
     @discardableResult
-    public func keyUp(_ key: CardKeyboard.Key) -> CardKeyboard.Command {
+    public func keyUp(_ key: CardKeyboard.Key, at time: Date? = nil) -> CardKeyboard.Command {
         guard let item = currentAppeared() else { return .ignored }
-        let command = self[item.id].keyUp(key, shownAt: store.currentShownAt, now: now())
+        let command = self[item.id].keyUp(key, shownAt: store.currentShownAt, now: time ?? now())
         if command != .ignored { holdTask?.cancel() }
         perform(command, on: item.id)
         return command
+    }
+
+    /// Halten abbrechen, z. B. wenn die Karte den Fokus verliert (das Loslassen käme dann nie an).
+    public func cancelHold() {
+        holdTask?.cancel()
+        for id in states.keys where states[id]?.isHolding == true { states[id]?.cancelHold() }
+    }
+
+    /// Die Karte `id` steht jetzt vorn bzw. bekommt den Fokus (Vorauswahl wieder Ablehnen, kein altes Halten).
+    public func appear(_ id: UUID) {
+        appearedID = id
+        holdTask?.cancel()
+        if states[id] != nil { states[id]?.appeared() }
     }
 
     /// Entscheidung bzw. Blättern ausführen. Nur `.allow` führt zu einer Freigabe.
@@ -78,11 +92,7 @@ public final class CardInteraction {
     /// Die vorn gezeigte Karte; ist sie neu vorn, zählt ein altes Halten nicht mehr.
     private func currentAppeared() -> PendingItem? {
         guard let item = store.current else { return nil }
-        if appearedID != item.id {
-            appearedID = item.id
-            holdTask?.cancel()
-            self[item.id].appeared()
-        }
+        if appearedID != item.id { appear(item.id) }
         return item
     }
 
@@ -91,8 +101,8 @@ public final class CardInteraction {
         holdTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(CardKeyboard.holdDuration + 0.02))
             guard !Task.isCancelled, let self, self.store.current?.id == id else { return }
-            let command = self[id].tick(shownAt: self.store.currentShownAt, now: self.now())
-            self.perform(command, on: id)
+            // Zeigt nur an, dass Loslassen jetzt erlaubt; der Zeitgeber selbst entscheidet nie.
+            _ = self[id].tick(shownAt: self.store.currentShownAt, now: self.now())
         }
     }
 }

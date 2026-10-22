@@ -151,7 +151,7 @@ final class AppController: NSObject {
             perform: { [weak self] id, command in
                 guard let self else { return }
                 if command.isDecision {
-                    self.click { self.interaction.perform(command, on: id) }
+                    self.click(id) { self.interaction.perform(command, on: id) }
                 } else {
                     self.interaction.perform(command, on: id)
                 }
@@ -173,9 +173,12 @@ final class AppController: NSObject {
 
     /// Entscheidungen erst 0,5 s nach dem Erscheinen einer Karte und nie per Doppelklick,
     /// damit ein schneller zweiter Klick nicht die nächste, ungelesene Karte trifft.
-    private func click(_ action: () -> Void) {
-        if let event = NSApp.currentEvent, event.clickCount > 1 { return }
-        guard Date().timeIntervalSince(store.currentShownAt) >= CardKeyboard.lockDuration else { return }
+    /// Die Sperre gilt auch nach dem Wechsel zur nächsten Frage derselben Karte.
+    private func click(_ id: UUID, _ action: () -> Void) {
+        // `clickCount` nur bei Mausereignissen lesen (bei Tastenereignissen wirft AppKit eine Ausnahme).
+        if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type), event.clickCount > 1 { return }
+        let shown = max(store.currentShownAt, interaction[id].pageShownAt)
+        guard Date().timeIntervalSince(shown) >= CardKeyboard.lockDuration else { return }
         action()
     }
 
@@ -191,7 +194,11 @@ final class AppController: NSObject {
             return swallow ? nil : event
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.presentation.keyboardFocus = false }
+            MainActor.assumeIsolated {
+                // Das Loslassen von Enter käme jetzt bei einer anderen App an: Halten zählt nicht mehr.
+                self?.interaction.cancelHold()
+                self?.presentation.keyboardFocus = false
+            }
         }
         if options.screenshotsDir != nil { presentation.hotKeyDisplay = HotKeySpec.standard.display }
         guard !options.noHotKey else {
@@ -227,13 +234,15 @@ final class AppController: NSObject {
 
     /// Macht das nicht aktivierende Panel zum Key-Window: Tasten gehen an die Karte, die App vorn bleibt vorn.
     func takeFocus() {
-        guard store.current != nil else { return }
+        guard let item = store.current else { return }
+        interaction.appear(item.id)
         presentation.keyboardFocus = true
         panel.makeKeyAndOrderFront(nil)
     }
 
     /// Gibt den Fokus ab; die Tastatur gehört danach wieder der App, die vorn ist.
     func releaseFocus() {
+        interaction.cancelHold()
         presentation.keyboardFocus = false
         guard panel.isKeyWindow else { return }
         // Ein Fenster, das nicht mehr auf dem Bildschirm ist, kann nicht Key-Window bleiben.
@@ -256,29 +265,38 @@ final class AppController: NSObject {
             return true
         }
         let key = Self.cardKey(event)
-        guard let item = store.current else {
-            if event.type == .keyDown, key == .escape { releaseFocus() }
+        // Zeit des Ereignisses (nicht der Verarbeitung): Sperre und Halten messen, wann die Taste wirklich kam.
+        let time = Date(timeIntervalSinceNow: event.timestamp - ProcessInfo.processInfo.systemUptime)
+        let textView = panel.firstResponder as? NSTextView
+        // Loslassen geht immer an die Logik (beendet ein Halten), auch mit ⌘/⌃/⌥ oder im Textfeld.
+        if event.type == .keyUp {
+            interaction.keyUp(key, at: time)
+            return !(editingText && textView != nil)
+        }
+        guard event.type == .keyDown else { return true }
+        guard store.current != nil else {
+            if key == .escape { releaseFocus() }
             return true
         }
-        let textView = panel.firstResponder as? NSTextView
         // Unfertige Eingabe (Akzent, Japanisch …): Enter und Esc gehören der Eingabemethode.
         if let textView, textView.hasMarkedText() { return false }
-        let state = interaction[item.id]
-        let editing = state.isCustomActive(page: state.page)
-        if editing && (event.type == .keyUp || (key != .enter && key != .escape)) {
+        if editingText && key != .enter && key != .escape {
             return textView == nil
         }
-        // Mit ⌘, ⌃ oder ⌥ ist es keine Kartentaste.
-        if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return true }
-        switch event.type {
-        case .keyDown:
-            if interaction.keyDown(key, isRepeat: event.isARepeat) == .passToTextField { return textView == nil }
-        case .keyUp:
-            interaction.keyUp(key)
-        default:
-            break
+        // Mit ⌘, ⌃ oder ⌥ ist es keine Kartentaste; ein laufendes Halten bricht sie ab.
+        if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            interaction.keyDown(.other, isRepeat: event.isARepeat, at: time)
+            return !(editingText && textView != nil)
         }
+        if interaction.keyDown(key, isRepeat: event.isARepeat, at: time) == .passToTextField { return textView == nil }
         return true
+    }
+
+    /// Das Textfeld „Eigene Antwort …" der vorn gezeigten Frage ist offen.
+    private var editingText: Bool {
+        guard let item = store.current else { return false }
+        let state = interaction[item.id]
+        return state.isCustomActive(page: state.page)
     }
 
     static func cardKey(_ event: NSEvent) -> CardKeyboard.Key {
@@ -336,6 +354,8 @@ final class AppController: NSObject {
         if key != lastDisplayKey {
             lastDisplayKey = key
             ui.reset(for: key ?? "")
+            // Neue Karte vorn: Vorauswahl Ablehnen, kein altes Halten.
+            if let id = display?.pendingID { interaction.appear(id) }
             panel.ignoresMouseEvents = display == nil
             // Fokus aus einem Klick ins Textfeld gilt nie für die nächste Karte.
             if !presentation.keyboardFocus, panel.isKeyWindow { releaseFocus() }
@@ -566,15 +586,13 @@ final class AppController: NSObject {
                 json: #"{"command":"rm -rf build .build/xcode","description":"Build-Ordner löschen"}"#), sink: discard)
         case "frage", "frage-text":
             store.receiveQuestion(input(.preToolUse, tool: "AskUserQuestion", json: Self.demoQuestion), sink: discard)
-            if key == "frage-text" {
-                if let id = store.current?.id, case .question(let card) = store.current?.kind {
-                    interaction[id].openCustom(card: card)
-                    interaction[id].customText[0] = "Lieber Orange, passend zum Logo"
-                }
+            if key == "frage-text", let item = frontDemoCard(sid), case .question(let card) = item.kind {
+                interaction[item.id].openCustom(card: card)
+                interaction[item.id].customText[0] = "Lieber Orange, passend zum Logo"
             }
         case "frage-abbrechen":
             store.receiveQuestion(input(.preToolUse, tool: "AskUserQuestion", json: Self.demoQuestion), sink: discard)
-            if let item = store.current {
+            if let item = frontDemoCard(sid) {
                 // Zweite Option per Tastatur markiert.
                 _ = interaction[item.id].keyDown(.down, isRepeat: false, card: item.kind, shownAt: .distantPast, now: Date())
             }
@@ -582,6 +600,7 @@ final class AppController: NSObject {
         case "freigabe-stoppen":
             store.receivePermission(input(.permissionRequest, tool: "Bash",
                 json: #"{"command":"git push origin main","description":"Änderungen hochladen"}"#), sink: discard)
+            _ = frontDemoCard(sid)
             showDemoFocus()
         case "blaettern":
             let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -597,7 +616,7 @@ final class AppController: NSObject {
                 h.toolInput = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
                 if tool == "AskUserQuestion" { store.receiveQuestion(h, sink: discard) } else { store.receivePermission(h, sink: discard) }
             }
-            store.selectNext()
+            _ = frontDemoCard(cards[1].0)
         case "fertig":
             store.receiveStatus(input(.stop).with {
                 $0.lastAssistantMessage = "Ich habe die Karten-Animation überarbeitet: Die Karte klappt jetzt mit einer Feder aus der Notch auf, und alle 75 Tests laufen grün."
@@ -644,14 +663,18 @@ final class AppController: NSObject {
         }
     }
 
-    /// Demo mit Tastatur-Fokus. Für Screenshots nur sichtbar, ohne Key-Window zu werden
-    /// (damit ein Testlauf nie Tasten des Nutzers abfängt).
+    /// Holt die Demo-Karte der Sitzung `sid` nach vorn. Demos wirken so nie auf echte offene Karten.
+    @discardableResult
+    private func frontDemoCard(_ sid: String) -> PendingItem? {
+        guard let item = store.queue.last(where: { $0.sessionID == sid }) else { return nil }
+        store.select(item.id)
+        return item
+    }
+
+    /// Demo „mit Tastatur": Nur der Screenshot-Lauf zeigt den Leuchtrand (ohne Key-Window zu werden).
+    /// Im Betrieb holt allein das globale Kürzel den Fokus, auch für Demos.
     private func showDemoFocus() {
-        if options.screenshotsDir != nil {
-            presentation.keyboardFocus = true
-        } else {
-            takeFocus()
-        }
+        if options.screenshotsDir != nil { presentation.keyboardFocus = true }
     }
 
     static let demoQuestion = """

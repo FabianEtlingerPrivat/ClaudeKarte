@@ -4,7 +4,8 @@ import Foundation
 ///
 /// Änderbar über die Datei `hotkey` im Datenordner (`~/.claudekarte/hotkey`), z. B.
 /// `ctrl+opt+space`, `ctrl+cmd+k` oder `off`. Erlaubt sind Leertaste, Buchstaben und Ziffern
-/// mit mindestens ⌃ oder ⌘ (nur ⌥ bzw. ⌥⇧ lässt macOS für globale Kürzel nicht mehr zu).
+/// mit mindestens zwei Modifikatoren, darunter ⌃ oder ⌘ (nur ⌥ bzw. ⌥⇧ lässt macOS für globale
+/// Kürzel nicht mehr zu; ein einzelnes ⌃ wie `ctrl+r` würde Kürzel der Shell wegnehmen).
 public struct HotKeySpec: Sendable, Equatable {
     /// Virtueller Tastencode (ANSI-Belegung, wie `kVK_*` in Carbon).
     public var keyCode: UInt32
@@ -58,17 +59,23 @@ public struct HotKeySpec: Sendable, Equatable {
             default: return .invalid
             }
         }
-        guard spec.control || spec.command else { return .invalid }
+        let count = [spec.control, spec.option, spec.command, spec.shift].filter { $0 }.count
+        guard spec.control || spec.command, count >= 2 else { return .invalid }
         return .hotKey(spec)
     }
 
     /// Kürzel aus dem Datenordner; ohne Datei der Standard. Ungültiger Inhalt: Standard und `invalid = true`.
     public static func load(directory: URL) -> (spec: HotKeySpec?, invalid: Bool) {
-        let url = directory.appendingPathComponent(fileName)
-        guard let data = try? Data(contentsOf: url, options: .uncached), data.count <= 256,
-              let text = String(data: data, encoding: .utf8) else {
-            return (standard, FileManager.default.fileExists(atPath: url.path))
-        }
+        let path = directory.appendingPathComponent(fileName).path
+        // Kein Symlink, keine FIFO/Gerätedatei (würde beim Start blockieren), höchstens 256 Byte.
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if fd < 0 { return (standard, errno != ENOENT) }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size <= 256 else { return (standard, true) }
+        var buffer = [UInt8](repeating: 0, count: 257)
+        let n = read(fd, &buffer, buffer.count)
+        guard n >= 0, n <= 256, let text = String(bytes: buffer[0..<n], encoding: .utf8) else { return (standard, true) }
         switch parse(text) {
         case .hotKey(let spec): return (spec, false)
         case .off: return (nil, false)

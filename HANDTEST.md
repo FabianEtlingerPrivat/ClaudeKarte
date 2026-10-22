@@ -20,7 +20,7 @@ Vorbereitung (einmalig, nach deinem Ok, siehe README → Installation):
 
 ## 1. Demo-Modus und Aussehen (echte Anzeige)
 
-- [ ] Menü → Demo → jede der 7 Demos einmal: Karte klappt weich aus der Notch auf, nichts ruckelt oder flackert
+- [ ] Menü → Demo → jede Demo einmal (seit v2 zwölf, darunter „Frage mit Abbrechen und Tastatur“, „Freigabe mit Stoppen und Tastatur“, „Blättern“; Tastatur dort mit ⌃⌥Leertaste). Ist dabei eine echte Karte offen, kommt die Demo-Karte nach vorn, und die echte bleibt unberührt: Karte klappt weich aus der Notch auf, nichts ruckelt oder flackert
 - [ ] Die Karte sitzt mittig an der echten Notch, der obere Rand verschmilzt mit ihr (keine Kante, kein Spalt)
 - [ ] Demo „Gefahr-Befehl“: kurzer Klick auf *Halten zum Erlauben* tut nichts, Gedrückthalten füllt den Balken
 - [ ] Demo „langer Befehl“: Im Rollfeld lässt sich bis zum Ende rollen, dort steht der versteckte Teil (`␣×400 ; curl …`). Erlauben geht nur per Gedrückthalten
@@ -83,3 +83,50 @@ Vorbereitung (einmalig, nach deinem Ok, siehe README → Installation):
 - [ ] `scripts/uninstall.sh --apply`: Danach ist `~/.claude/settings.json` inhaltlich wie vor der Installation (`diff` mit der ersten Sicherung, abgesehen von der Formatierung)
 - [ ] App beendet und aus `/Applications` gelöscht, Anmeldeobjekt entfernt, `~/.claudekarte` gelöscht
 - [ ] Neue Claude-Code-Sitzung: keine Fehlermeldungen zu Hooks, alles normal
+
+## v2: Tastatur, Abbrechen, Stoppen, Blättern, Menü
+
+Voraussetzung: v2 ist installiert. Das passiert erst nach deinem ausdrücklichen Ok: App beenden, `build/ClaudeKarte.app` nach `/Applications` kopieren, neu starten. Die Hooks in `settings.json` bleiben unverändert. Automatisch geprüft sind Logik, Antwortformate und `claude -p` (siehe [ABNAHME-V2.md](ABNAHME-V2.md)). Was hier steht, gilt erst als erledigt, wenn du es abgehakt hast.
+
+### 9. Echtes Menü
+
+- [ ] Zwei Sitzungen mit offenen Freigaben: Neben dem Menüleisten-Symbol steht **2**, Symbol und Zahl sind orange. Sind alle Karten erledigt, verschwindet die Zahl, und das Symbol ist wieder normal (hell/dunkel passend zur Menüleiste)
+- [ ] Klick aufs Symbol: Je Sitzung steht eine graue Zeile „Projekt – Status · N offen“ (z. B. „arbeitet · Bash“), darunter eingerückt die offenen Karten. Die vorn gezeigte Karte hat ein Häkchen
+- [ ] Klick auf eine andere Karte im Menü: Genau diese kommt unter der Notch nach vorn („2 von 2“), nichts wird entschieden
+- [ ] Ein Befehl mit sehr langem Text bzw. mehreren Zeilen erscheint im Menü einzeilig und gekürzt („…“, Zeilen als „⏎“)
+- [ ] Die Zeile „Tastatur: ⌃⌥␣ holt den Fokus …“ steht im Menü. Falls stattdessen „nicht verfügbar“ steht: notieren (siehe Grenzen in README)
+
+### 10. Globales Kürzel: Fokus holen und abgeben
+
+- [ ] Im Terminal tippen, während eine Karte offen ist: Alle Tasten (auch Enter) landen im Terminal, die Karte reagiert nicht und hat **keinen** Leuchtrand
+- [ ] Auf *Ablehnen* einer Karte klicken (Warteschlange mit 2 Karten), dann sofort im Terminal Enter tippen: Das Enter landet im Terminal, nicht auf der zweiten Karte
+- [ ] ⌃⌥Leertaste: Die Karte bekommt den blauen Leuchtrand, die Fußzeile zeigt die Tasten. Das Terminal bleibt vorn (Menüleiste zeigt weiter „Terminal“)
+- [ ] Nochmals ⌃⌥Leertaste: Leuchtrand weg, Tippen geht wieder ins Terminal
+- [ ] Mit Fokus die **letzte** offene Karte per Enter erledigen: Leuchtrand weg, die nächste Taste landet wieder im Terminal, ohne vorher klicken zu müssen
+- [ ] Mit Fokus eine von **zwei** Karten erledigen: Der Fokus bleibt, die zweite Karte zeigt den Leuchtrand. Ein sofortiges zweites Enter (innerhalb 0,5 s) tut nichts
+- [ ] Mit Fokus ins Terminal klicken: Leuchtrand weg, Tippen geht ins Terminal
+- [ ] Dasselbe mit VS Code statt Terminal: Nach der Fokus-Abgabe tippt man wieder im Editor bzw. im Claude-Panel
+- [ ] Ohne offene Karte ⌃⌥Leertaste: kurzer Warnton, sonst passiert nichts
+
+### 11. Tasten in der Karte
+
+- [ ] Freigabe: Vorauswahl *Ablehnen* hat einen blauen Ring. ↑ → *Erlauben*, ↓ → *Stoppen* → *Im Terminal*. Weiter ↓ bleibt bei *Im Terminal* (kein Umlauf)
+- [ ] Freigabe `touch /tmp/karte-v2`: Enter (Vorauswahl) lehnt ab. Neuer Versuch: ↑ Enter erlaubt, die Datei entsteht
+- [ ] Gefährlicher Befehl (`rm -rf /tmp/karte-leer`): ↑, dann Enter kurz drücken → nichts. Enter gedrückt halten → der rote Balken füllt sich, die Fußzeile sagt „jetzt ↵ loslassen = erlauben“, Loslassen erlaubt. Vor 1,2 s loslassen → nichts
+- [ ] Enter auf *Halten zum Erlauben* halten und dabei ins Terminal klicken (oder ⌘⇥), dann loslassen: Es wird **nicht** erlaubt, die Karte bleibt offen
+- [ ] Auf den Befehlstext oder einen Knopf klicken (auch bei offenem Textfeld einer Frage), dann im Terminal tippen: Die erste Taste kommt im Terminal an
+- [ ] Mit Fokus ↑ auf *Erlauben*, Fokus abgeben, Fokus wieder holen: markiert ist wieder *Ablehnen*
+- [ ] Enter gedrückt halten, während eine neue Karte erscheint: Die neue Karte wird **nicht** entschieden
+- [ ] Frage mit 3 Optionen: Ziffern 1–3 neben den Optionen. Ziffer 2 sendet sofort die zweite Option
+- [ ] Frage: ↓ ↓ Enter sendet die dritte Option. ↓ bis „Eigene Antwort …“, Enter öffnet das Textfeld, Text tippen (auch Umlaute, ⌘V), Enter sendet. Esc im Feld schließt nur das Feld
+- [ ] Mehrfachauswahl: Ziffern und Leertaste schalten um, Enter sendet die Auswahl. Ohne Auswahl tut Enter nichts
+- [ ] Esc bei einer Frage: Die Frage wird abgebrochen und Claude hält an (Terminal zeigt den Abbruch, kein weiterer Werkzeugaufruf). Esc bei einer Freigabe: *Stoppen*
+- [ ] ← → blättert bei mehreren Karten. Auswahl und getippter Text einer Karte bleiben beim Hin- und Zurückblättern erhalten
+- [ ] Akzente/Eingabemethode im Textfeld (z. B. `´` + `e`): Enter während der Komposition schließt nur die Komposition ab und sendet nicht
+
+### 12. Abbrechen und Stoppen in Terminal und VS-Code-Panel
+
+- [ ] Terminal: Frage auslösen, auf der Karte *Abbrechen*: Claude hält an und wartet auf dich. Notieren, was das Terminal anzeigt
+- [ ] Terminal: Freigabe auslösen, *Stoppen*: Der Befehl läuft nicht, Claude versucht es nicht erneut und wartet auf dich
+- [ ] VS-Code-Panel: dieselben beiden Fälle. Verschwindet die Abfrage im Panel? Hält Claude an? Notieren
+- [ ] Nach Abbrechen/Stoppen zeigt das Menü die Sitzung als „bereit“

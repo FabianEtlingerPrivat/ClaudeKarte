@@ -36,6 +36,11 @@ final class GlobalHotKey {
 
     var isActive: Bool { status == noErr && hotKeyRef != nil }
 
+    // Carbon hält einen nicht zählenden Zeiger auf dieses Objekt: vor dem Freigeben abmelden.
+    isolated deinit {
+        unregister()
+    }
+
     func unregister() {
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
         if let handlerRef { RemoveEventHandler(handlerRef) }

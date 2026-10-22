@@ -6,12 +6,33 @@ Eine kleine Mac-App, die direkt unter der Notch eine schwarze Karte zeigt, sobal
 | --- | --- | --- | --- |
 | ![Freigabe](docs/screenshots/01-freigabe.png) | ![Frage](docs/screenshots/02-frage.png) | ![Gefahr](docs/screenshots/04-gefahr.png) | ![Fertig](docs/screenshots/05-fertig.png) |
 
+| Freigabe mit Tastatur | Frage mit Tastatur | Blättern | Menüleiste |
+| --- | --- | --- | --- |
+| ![Stoppen](docs/screenshots/11-freigabe-stoppen.png) | ![Abbrechen](docs/screenshots/10-frage-abbrechen.png) | ![Blättern](docs/screenshots/12-blaettern.png) | ![Menüleiste](docs/screenshots/13-menueleiste.png) |
+
 Was die Karte kann:
 
 1. **Befehle freigeben:** *Erlauben*, *Ablehnen* oder *Im Terminal* (dann fragt Claude Code wie gewohnt selbst).
 2. **Fragen beantworten:** Claudes Auswahlfragen (`AskUserQuestion`) per Klick, mit Mehrfachauswahl und eigenem Text.
 3. **Status und „Fertig“-Karte:** Das Menüleisten-Symbol zeigt, ob Claude arbeitet oder wartet. Nach jeder fertigen Antwort erscheint eine Karte mit der Antwort in Kurzform. Die Übersicht aller Sitzungen öffnest du über das Menü *Sitzungen unter der Notch zeigen*.
 4. **Antworten schreiben:** In der „Fertig“-Karte eine Antwort tippen; der Mod `karte-send` reicht sie in die laufende Sitzung ein.
+5. **Abbrechen und Stoppen (v2):** Eine Frage lässt sich *abbrechen* wie mit Esc in Claude Code: Die Frage wird abgelehnt, und Claude hält an. Bei Freigaben lehnt *Stoppen* ab und hält Claude ebenfalls an.
+6. **Mehrere Karten (v2):** Mit „‹ 1 von 3 ›“ blätterst du zwischen offenen Karten, jede mit ihrem Projekt. Neben dem Menüleisten-Symbol steht die Zahl offener Karten, orange, solange etwas wartet. Das Menü zeigt je Sitzung Status und offene Karten. Ein Klick holt eine Karte nach vorn.
+7. **Tastatur wie in Claude Code (v2):** ⌃⌥Leertaste holt den Fokus auf die Karte (siehe unten).
+
+## Tastatur
+
+Tasten landen **nur** auf der Karte, wenn du sie mit **⌃⌥Leertaste** holst. Dann bekommt die Karte einen blauen Leuchtrand. Die App, mit der du gerade arbeitest, bleibt vorn. Ohne das Kürzel bleibt dein Tippen im Terminal, ein Klick auf einen Knopf der Karte holt keinen Tastatur-Fokus. Sobald keine Karte mehr offen ist, gibt die Karte den Fokus ab, und die Tastatur gehört wieder dem Terminal. Sind noch Karten offen, bleibt der Fokus. Nochmals ⌃⌥Leertaste gibt ihn sofort ab.
+
+| Karte | Tasten |
+| --- | --- |
+| Freigabe | ↑↓ wählt *Erlauben / Ablehnen / Stoppen / Im Terminal* (ohne Umlauf), Enter bestätigt. Vorauswahl ist **Ablehnen**. Bei gefährlichen, langen oder gekürzten Befehlen erlaubt erst das **Loslassen von Enter nach mindestens 1,2 s Halten** (der Balken füllt sich, dann loslassen). Esc = Stoppen. |
+| Frage | ↑↓ wählt die Zeile, **1–4** wählt direkt (Einfachauswahl sendet sofort, Mehrfachauswahl schaltet um), Leertaste schaltet bei Mehrfachauswahl um, Enter sendet. Die letzte Zeile „Eigene Antwort …“ öffnet mit Enter das Textfeld: Enter sendet, Esc verlässt das Feld. Esc = Abbrechen. |
+| alle | ← → blättert zwischen offenen Karten. |
+
+Wiederholte Tasten (gedrückt gehalten) bestätigen nie. Nach jedem Kartenwechsel und nach dem Wechsel zur nächsten Frage sind Enter, Leertaste, Ziffern und Esc 0,5 s gesperrt, genau wie Klicks. Die Fußzeile der Karte zeigt die Tasten an.
+
+Das Kürzel nutzt Carbon `RegisterEventHotKey` und braucht kein Bedienungshilfen-Recht. macOS meldet der App nur genau dieses Kürzel, keine anderen Tasten. Ändern lässt es sich in der Datei `~/.claudekarte/hotkey`, z. B. `ctrl+cmd+k`. Mit `off` ist es aus. Erlaubt sind Leertaste, Buchstaben und Ziffern mit mindestens ⌃ oder ⌘. Die App liest die Datei beim Start. Das Menü zeigt, ob das Kürzel aktiv ist.
 
 ## Kostet das Tokens?
 
@@ -30,10 +51,19 @@ Mod karte-send ──GET /mod/next?session=<id>──▶ App ──▶ $.prompt.
 
 | Weg | Hook | Antwort der App |
 | --- | --- | --- |
-| `/hook/permission` | `PermissionRequest` (Timeout 590 s) | wartet auf den Klick, dann `decision.behavior` = `allow` oder `deny` |
-| `/hook/ask` | `PreToolUse` mit Matcher `AskUserQuestion` (590 s) | wartet auf die Auswahl, dann `permissionDecision: "allow"` mit `updatedInput` (`questions` unverändert plus `answers`) |
+| `/hook/permission` | `PermissionRequest` (Timeout 590 s) | wartet auf den Klick, dann `decision.behavior` = `allow` oder `deny`; *Stoppen*: `deny` mit `"interrupt": true` |
+| `/hook/ask` | `PreToolUse` mit Matcher `AskUserQuestion` (590 s) | wartet auf die Auswahl, dann `permissionDecision: "allow"` mit `updatedInput` (`questions` unverändert plus `answers`); *Abbrechen*: `"continue": false` mit `permissionDecision: "deny"` |
 | `/hook/status` | `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SessionStart`, `SessionEnd`, `UserPromptSubmit` (5 s) | sofort leere 2xx-Antwort |
 | `/mod/next` | Mod `karte-send` (Anmeldung per HMAC, ohne Token) | signierte Nachricht `{"text": …, "sig": …}` oder nach höchstens 25 s `204` |
+
+Die beiden neuen Antworten (laut [Hook-Doku](https://code.claude.com/docs/en/hooks): `continue: false` beendet die Verarbeitung auch bei PreToolUse; `interrupt` gilt nur für `deny` und hält Claude an):
+
+```json
+{"continue":false,"stopReason":"Frage in ClaudeKarte abgebrochen.","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Der Nutzer hat die Frage abgebrochen."}}
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Abgelehnt in ClaudeKarte. Der Nutzer hat Claude angehalten.","interrupt":true}}}
+```
+
+Die Hooks in `settings.json` bleiben dafür gleich, v2 braucht keine Änderung daran.
 
 **Fail-open:** Wenn die App nicht läuft, abstürzt oder du 9 Minuten nicht antwortest, verhält sich Claude Code normal (seine eigene Abfrage bzw. bei `claude -p` die übliche Ablehnung). Ohne deinen Klick gibt es nie eine Freigabe. Entscheidest du anderswo (Terminal, VS-Code-Panel), verschwindet die Karte, sobald Claude Code auflegt, das Werkzeug läuft (`PostToolUse`) oder die Sitzung weitergeht (`Stop`, `UserPromptSubmit`).
 
@@ -52,7 +82,15 @@ scripts/e2e.py                                     # Ende-zu-Ende mit echtem cla
 
 Der Ende-zu-Ende-Test startet die App mit eigenem Port und eigenem Datenordner (`.work/e2e`), schreibt eine temporäre Settings-Datei und lässt einen Testclient die Karte über die Test-Schnittstelle beantworten. Diese Schnittstelle ist nur mit `--test-api` aktiv. Eigene `~/.claude`-Einstellungen werden dabei nicht geladen (`--setting-sources project`).
 
-Startargumente der App: `--port <n>` (oder `CLAUDEKARTE_PORT`), `CLAUDEKARTE_HOME=<Ordner>` statt `~/.claudekarte`, `--demo <freigabe|frage|frage-text|gefahr|fertig|warteschlange|sitzungen|lang|breit>`, `--screenshots <Ordner>`, `--test-api` (nur für Tests).
+Die Test-Schnittstelle kennt die Aktionen `allow`, `deny`, `terminal`, `answer`, `reply` und seit v2 `cancel`, `stop`, `select` und `key`. `key` (z. B. `{"action":"key","key":"down"}`) läuft durch dieselbe Tastatur-Logik wie die echte Tastatur, mit Sperre und Halten.
+
+Startargumente der App:
+- `--port <n>` (oder `CLAUDEKARTE_PORT`)
+- `CLAUDEKARTE_HOME=<Ordner>` statt `~/.claudekarte`
+- `--demo <freigabe|frage|frage-text|gefahr|fertig|warteschlange|sitzungen|lang|breit|frage-abbrechen|freigabe-stoppen|blaettern>`
+- `--screenshots <Ordner>`
+- `--no-hotkey`: kein globales Kürzel (Tests und Screenshots nehmen es dir so nicht weg)
+- `--test-api` (nur für Tests)
 
 ## Installation (erst nach deinem Ok)
 
@@ -102,7 +140,12 @@ Danach die App beenden und aus `/Applications` löschen, das Anmeldeobjekt entfe
   - Schreiben außerhalb des Projekts (Symlinks werden aufgelöst, Groß-/Kleinschreibung egal), auf einen Symlink oder in `.git`, `.claude`, `.vscode`, `.githooks`, `.env*`
 
   Beim Schreiben von Dateien zeigt die Karte einen Ausschnitt und die Größe des Inhalts. Die Beschreibung, die Claude mitschickt, ist als „Claudes Beschreibung“ gekennzeichnet.
-- Eine neue Karte nimmt Klicks erst nach 0,5 s an, Doppelklicks nie. So trifft ein schneller zweiter Klick nicht die nächste, ungelesene Karte.
+- Eine neue Karte nimmt Klicks und Tasten erst nach 0,5 s an, Doppelklicks nie. So trifft ein schneller zweiter Klick oder ein Enter nicht die nächste, ungelesene Karte.
+- **Tastatur (v2):** Die Karte bekommt Tasten nur über das globale Kürzel. Ein Klick auf einen Knopf macht sie nicht zum Key-Window. Ein Klick in ein Textfeld schon, dann gehören die Tasten nur diesem Feld, und beim nächsten Kartenwechsel gibt die Karte den Fokus sofort ab. Vorauswahl ist immer *Ablehnen*, ↓ läuft nie zu *Erlauben* um, wiederholte Tasten bestätigen nie, Ziffern und Leertaste wirken bei Freigaben nicht. Erlauben per Enter verlangt bei denselben Befehlen wie beim Klick 1,2 s Halten. Erlaubt wird erst beim Loslassen, gemessen mit den Zeitstempeln der Tastenereignisse. Kommt das Loslassen nicht an (Fokuswechsel, Taste mit ⌘), wird nie erlaubt. Ein Halten, das vor einem Kartenwechsel oder Fokusverlust begann, zählt nicht. Kommt eine Freigabe neu nach vorn oder holst du den Fokus, ist wieder *Ablehnen* vorgewählt.
+- Bei **Fragen** steht die Markierung wie in Claude Code auf der ersten Option. Enter oder eine Ziffer beantwortet die Frage. Der Fokus bleibt nach einer Antwort, solange Karten offen sind (Leuchtrand sichtbar). Wer den Fokus nicht mehr braucht, gibt ihn mit ⌃⌥Leertaste ab.
+- **Demos** wirken nur auf ihre eigene Karte und holen nie den Tastatur-Fokus (nur das Kürzel tut das).
+- **Abbrechen und Stoppen** sind immer Ablehnungen (`deny`). **Blättern** und der Klick auf eine Karte im Menü wählen nur aus, sie entscheiden nichts.
+- **Menütexte** sind einzeilig, gekürzt und gesäubert wie alle Anzeigetexte (Steuer-, Richtungs- und Nullbreitenzeichen sichtbar als `�`, Zeilenumbrüche als `⏎`).
 - Der Mod meldet sich per Challenge-Response an. Er schickt nie das Token, sondern `HMAC(Token, Zufallswert‖Zeit‖Sitzung)`, und prüft die HMAC-Signatur jeder Nachricht. Ein fremdes Programm auf dem Port erfährt so nichts und kann keine Eingaben unterschieben. Jeder Zufallswert gilt nur einmal und höchstens ±60 s.
 - Ist der Port beim Start belegt oder musste das Token neu erzeugt werden, zeigt die App eine Warnkarte unter der Notch.
 - Befehle und Antworten werden nicht gespeichert, es gibt kein Protokoll. Netzverbindungen nach außen, Analyse oder Update-Check gibt es nicht.
@@ -125,6 +168,8 @@ Der Mod ist davon nicht betroffen (siehe oben).
 - **VS-Code-Panel:** Hook und Panel laufen nebeneinander, wer zuerst entscheidet, gilt. Lehnt das Panel ab, legt Claude Code den Hook nicht sofort auf. Die Karte verschwindet dann erst mit dem nächsten Ereignis der Sitzung (im Test nach etwa 3 s mit `Stop`). Siehe [HANDTEST.md](HANDTEST.md).
 - **Alcove:** Beide zeichnen an der Notch. Ob sie sich beim Aufklappen überschneiden, prüft nur der Handtest.
 - **Mod-API:** Early Access, kann sich mit Claude-Code-Updates ändern. Die Karte funktioniert auch ohne Mod.
+- **⌃⌥Leertaste** ist in macOS auch das Standardkürzel für „Nächste Eingabequelle“, wenn mehrere Tastaturbelegungen aktiv sind. Dann kann die Anmeldung scheitern (das Menü zeigt es), oder das Kürzel fehlt dort. Abhilfe: anderes Kürzel in `~/.claudekarte/hotkey`.
+- Ob die Tastatur nach der Fokus-Abgabe wirklich wieder im Terminal bzw. in VS Code ankommt, prüft nur der Handtest. Automatisch belegt ist: Das Panel ist danach kein Key-Window mehr, die App ist nicht aktiv, vorn ist weiter die vorherige App.
 - Signiert ist die App nur ad hoc. Mit `CLAUDEKARTE_SIGN_IDENTITY=<Name> scripts/build.sh` lässt sich ein selbst erstelltes Zertifikat verwenden.
 
-Weitere Unterlagen: [PLAN.md](PLAN.md), [ABNAHME.md](ABNAHME.md), [HANDTEST.md](HANDTEST.md).
+Weitere Unterlagen: [PLAN.md](PLAN.md), [ABNAHME.md](ABNAHME.md) (v1), [PLAN-V2.md](PLAN-V2.md), [ABNAHME-V2.md](ABNAHME-V2.md) (v2), [HANDTEST.md](HANDTEST.md).

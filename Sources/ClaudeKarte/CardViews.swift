@@ -522,7 +522,9 @@ struct PermissionView: View {
                 }
             }
             .padding(.top, 2)
-            CardFooter(hint: keys.text(["↑↓ wählen", state.choice == .allow && mustHold ? "↵ halten" : "↵ bestätigen", "esc stoppen"])) {
+            let enterHint = state.choice == .allow && mustHold
+                ? (state.holdReady ? "jetzt ↵ loslassen = erlauben" : "↵ 1,2 s halten, dann loslassen") : "↵ bestätigen"
+            CardFooter(hint: keys.text(["↑↓ wählen", enterHint, "esc stoppen"])) {
                 Button("Im Terminal") { actions.perform(item.id, .terminal) }
                     .buttonStyle(PillButtonStyle(kind: .quiet, marked: marked == .terminal))
                     .help("Karte schließen und in Claude Code selbst entscheiden")
@@ -541,7 +543,6 @@ struct PermissionView: View {
             Text(card.summary)
                 .font(.system(size: 12.5, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.92))
-                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(10)
@@ -919,7 +920,6 @@ struct NoticeView: View {
             Text(notice.message)
                 .font(.system(size: 12.5))
                 .foregroundStyle(.white.opacity(0.8))
-                .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

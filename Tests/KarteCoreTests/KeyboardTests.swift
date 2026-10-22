@@ -86,10 +86,35 @@ struct CardKeyboardTests {
         #expect(k.tick(shownAt: shown, now: later.addingTimeInterval(1.0)) == .ignored, "1,0 s reicht nicht")
         #expect(k.keyUp(.enter, shownAt: shown, now: later.addingTimeInterval(1.1)) == .holdCancelled, "zu früh losgelassen")
         #expect(!k.isHolding)
-        // Neuer Versuch: lange genug gehalten.
+        // Neuer Versuch: lange genug gehalten, erlaubt wird erst beim Loslassen.
         #expect(press(&k, .enter, card, at: later.addingTimeInterval(2)) == .holdStarted)
-        #expect(k.tick(shownAt: shown, now: later.addingTimeInterval(3.25)) == .allow)
-        #expect(k.keyUp(.enter, shownAt: shown, now: later.addingTimeInterval(3.3)) == .ignored, "Loslassen danach erlaubt nicht noch einmal")
+        #expect(k.tick(shownAt: shown, now: later.addingTimeInterval(3.25)) == .holdReady, "Zeitgeber zeigt nur an")
+        #expect(k.holdReady && k.isHolding)
+        #expect(k.keyUp(.enter, shownAt: shown, now: later.addingTimeInterval(3.3)) == .allow)
+        #expect(k.keyUp(.enter, shownAt: shown, now: later.addingTimeInterval(3.4)) == .ignored, "nur einmal")
+    }
+
+    /// Review-Befund 1: Kommt das Loslassen nie an (Fokuswechsel), wird nie erlaubt.
+    @Test func missingKeyUpNeverAllows() {
+        var k = CardKeyboard()
+        _ = press(&k, .up, .permission(dangerCard))
+        #expect(press(&k, .enter, .permission(dangerCard)) == .holdStarted)
+        for s in [1.3, 5.0, 60.0] {
+            #expect(k.tick(shownAt: shown, now: later.addingTimeInterval(s)) != .allow)
+        }
+        let wasHolding = k.cancelHold()
+        #expect(wasHolding, "Fokus verloren: Halten abgebrochen")
+        #expect(k.keyUp(.enter, shownAt: shown, now: later.addingTimeInterval(61)) == .ignored)
+    }
+
+    @Test func appearedResetsChoiceAndHold() {
+        var k = CardKeyboard()
+        _ = press(&k, .up, .permission(dangerCard))
+        _ = press(&k, .enter, .permission(dangerCard))
+        k.appeared()
+        #expect(k.choice == .deny, "nach dem Zurückkommen gilt wieder die Vorauswahl")
+        #expect(!k.isHolding)
+        #expect(press(&k, .enter, .permission(safeCard)) == .deny)
     }
 
     @Test func holdReleasedLateAllowsOnce() {
@@ -97,7 +122,7 @@ struct CardKeyboardTests {
         _ = press(&k, .up, .permission(longCard))
         #expect(longCard.requiresHold, "langer Befehl")
         #expect(press(&k, .enter, .permission(longCard)) == .holdStarted)
-        #expect(k.keyUp(.enter, shownAt: shown, now: later.addingTimeInterval(1.3)) == .allow)
+        #expect(k.keyUp(.enter, shownAt: shown, now: later.addingTimeInterval(1.3)) == .allow, "Loslassen nach 1,3 s")
         #expect(k.tick(shownAt: shown, now: later.addingTimeInterval(2)) == .ignored)
     }
 
@@ -311,7 +336,7 @@ struct CardInteractionTests {
         #expect(decided == [.cancel])
     }
 
-    @Test func holdTimerAllowsAfterRealHold() async throws {
+    @Test func releaseAfterRealHoldAllows() async throws {
         let store = KarteStore()
         let ix = CardInteraction(store: store)
         let c = CapturedSink()
@@ -323,8 +348,38 @@ struct CardInteractionTests {
         #expect(c.responses.isEmpty, "nach 0,6 s noch nichts")
         #expect(ix.keyDown(.enter, isRepeat: true) == .ignored)
         try await Task.sleep(for: .milliseconds(800))
-        #expect(c.bodyJSON?["hookSpecificOutput"]?["decision"]?["behavior"]?.stringValue == "allow", "nach 1,2 s gehalten")
+        #expect(c.responses.isEmpty, "der Zeitgeber allein erlaubt nie")
+        #expect(ix[store.current!.id].holdReady, "Anzeige: Loslassen erlaubt jetzt")
+        #expect(ix.keyUp(.enter) == .allow)
+        #expect(c.bodyJSON?["hookSpecificOutput"]?["decision"]?["behavior"]?.stringValue == "allow", "nach 1,2 s gehalten und losgelassen")
+    }
+
+    /// Review-Befund 1: Fokus geht während des Haltens verloren, das Loslassen landet woanders.
+    @Test func focusLossDuringHoldNeverAllows() async throws {
+        let store = KarteStore()
+        let ix = CardInteraction(store: store)
+        let c = CapturedSink()
+        store.receivePermission(hook(.permissionRequest, tool: "Bash", input: "{\"command\":\"rm -rf build\"}"), sink: c.sink)
+        try await Task.sleep(for: .milliseconds(550))
+        ix.keyDown(.up, isRepeat: false)
+        #expect(ix.keyDown(.enter, isRepeat: false) == .holdStarted)
+        try await Task.sleep(for: .milliseconds(300))
+        ix.cancelHold() // didResignKey bzw. releaseFocus
+        try await Task.sleep(for: .milliseconds(1300))
         #expect(ix.keyUp(.enter) == .ignored)
+        #expect(c.responses.isEmpty && store.queue.count == 1)
+    }
+
+    @Test func appearResetsChoiceForTheCard() throws {
+        let clock = TestClock()
+        let store = KarteStore(now: { clock.now })
+        let ix = CardInteraction(store: store, now: { clock.now })
+        let c = CapturedSink()
+        store.receivePermission(hook(.permissionRequest, tool: "Bash", input: bashLS), sink: c.sink)
+        clock.advance(1)
+        #expect(ix.keyDown(.up, isRepeat: false) == .moved)
+        ix.appear(store.current!.id) // Kürzel erneut bzw. Karte wieder vorn
+        #expect(ix.keyDown(.enter, isRepeat: false) == .deny, "unsichtbare alte Wahl „Erlauben“ gilt nicht mehr")
     }
 
     @Test func releasingEarlyNeverAllows() async throws {
@@ -385,7 +440,8 @@ struct HotKeySpecTests {
         guard case .hotKey(let k) = HotKeySpec.parse("ctrl+cmd+k") else { Issue.record(); return }
         #expect(k.keyCode == 40 && k.carbonModifiers == 0x1000 | 0x0100 && k.display == "⌃⌘K")
         #expect(HotKeySpec.parse("off") == .off)
-        for bad in ["space", "opt+space", "opt+shift+k", "ctrl+ctrl+space", "ctrl+opt+f13", "ctrl+hyper+a", "", "ctrl+"] {
+        for bad in ["space", "opt+space", "opt+shift+k", "ctrl+ctrl+space", "ctrl+opt+f13", "ctrl+hyper+a", "", "ctrl+",
+                    "ctrl+r", "ctrl+c", "cmd+k", "ctrl+space"] {
             #expect(HotKeySpec.parse(bad) == .invalid, "\(bad)")
         }
     }
@@ -400,6 +456,19 @@ struct HotKeySpecTests {
         try "off".write(to: dir.appendingPathComponent("hotkey"), atomically: true, encoding: .utf8)
         #expect(HotKeySpec.load(directory: dir).spec == nil)
         try "quatsch".write(to: dir.appendingPathComponent("hotkey"), atomically: true, encoding: .utf8)
+        #expect(HotKeySpec.load(directory: dir) == (HotKeySpec.standard, true))
+        // Symlink, FIFO und zu große Datei: Standard, als ungültig gemeldet, kein Blockieren.
+        let file = dir.appendingPathComponent("hotkey")
+        let other = dir.appendingPathComponent("ziel")
+        try "ctrl+cmd+k".write(to: other, atomically: true, encoding: .utf8)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: other)
+        #expect(HotKeySpec.load(directory: dir) == (HotKeySpec.standard, true))
+        try FileManager.default.removeItem(at: file)
+        #expect(mkfifo(file.path, 0o600) == 0)
+        #expect(HotKeySpec.load(directory: dir) == (HotKeySpec.standard, true))
+        try FileManager.default.removeItem(at: file)
+        try String(repeating: " ", count: 300).appending("ctrl+cmd+k").write(to: file, atomically: true, encoding: .utf8)
         #expect(HotKeySpec.load(directory: dir) == (HotKeySpec.standard, true))
     }
 }
@@ -443,6 +512,22 @@ final class KeyRouterTests {
         #expect(await key(port, #"{"action":"key","key":"up"}"#).1.contains("moved"))
         #expect(await key(port, #"{"action":"key","key":"enter"}"#).1.contains("allow"))
         #expect(bodyOf(await second).contains("\"behavior\":\"allow\""))
+    }
+
+    /// Review-Befund 1 über die Test-API: `phase: down` ohne `up` erlaubt nie; mit `up` nach 1,3 s schon.
+    @Test func holdViaTestAPINeedsRelease() async throws {
+        let (store, server, port) = try start()
+        defer { server.stop() }
+        let body = RouterTests.permissionBody.replacingOccurrences(of: "touch x", with: "rm -rf /tmp/karte-x")
+        async let r = postAsync(port: port, path: "/hook/permission", body: body)
+        #expect(await waitFor { store.queue.count == 1 })
+        try await Task.sleep(for: .milliseconds(550))
+        #expect(await key(port, #"{"action":"key","key":"up"}"#).1.contains("moved"))
+        #expect(await key(port, #"{"action":"key","key":"enter","phase":"down"}"#).1.contains("holdStarted"))
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(store.queue.count == 1, "ohne Loslassen keine Freigabe")
+        #expect(await key(port, #"{"action":"key","key":"enter","phase":"up"}"#).1.contains("allow"))
+        #expect(bodyOf(await r).contains("\"behavior\":\"allow\""))
     }
 
     @Test func badKeyRequests() async throws {
