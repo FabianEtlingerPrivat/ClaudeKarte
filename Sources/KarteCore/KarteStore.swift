@@ -261,6 +261,8 @@ public final class KarteStore {
     public private(set) var sessions: [String: SessionInfo] = [:]
     public private(set) var queue: [PendingItem] = []
     public private(set) var finished: FinishedCard?
+    /// Zeit des letzten Stop (für das Hüpfen des Hawara in der Menüleiste).
+    public private(set) var lastStopAt: Date?
     /// Die vorn gezeigte Karte (Blättern). Ist immer gesetzt, solange etwas offen ist.
     public private(set) var selectedID: UUID?
     /// Seit wann die aktuelle Karte vorn steht (0,5-s-Sperre für Klicks und Tasten).
@@ -382,6 +384,7 @@ public final class KarteStore {
         case .stop:
             passThroughAll(sessionID: sid, reason: .sessionMovedOn)
             touch(input, phase: .done)
+            lastStopAt = now()
             sessions[sid]?.currentTool = nil
             let text = TextTools.oneLine(input.lastAssistantMessage ?? "", maxChars: 220)
             sessions[sid]?.lastSummary = text

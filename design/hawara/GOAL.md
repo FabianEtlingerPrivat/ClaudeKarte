@@ -1,0 +1,15 @@
+/goal ClaudeKarte bekommt statt der SF-Symbols den Claude-Code-Hawara als animiertes Menüleisten-Symbol und vier wählbare App-Icons. Fertig ist das Ziel erst, wenn alle Punkte unten belegt sind.
+
+Vorlage (Quelle der Wahrheit): design/hawara/Hawara.dc.html (Pixelraster und Animationslogik in renderVals), design/hawara/Main.dc.html (Zustände), design/hawara/AppIcons.dc.html (Icons A–D). Live-Ansicht: https://claude.ai/artifact/6y9udthWznj8hZdhLdFdN9 (mit dem Artifact-Tool lesen, nicht mit WebFetch). Raster und Bilder 1:1 übernehmen, nichts neu erfinden.
+
+1. Sprite-Kern in KarteCore (ohne AppKit, testbar): Raster 16×10 (Körper Spalten 2–13 × Zeilen 0–7, Arme 0–1 und 14–15, Augen als Löcher in Spalte 4 und 11, Beine 3/5/10/12), Zeilen −1…9, bei „Frage“ 21 Spalten breit. Zustände und Bilder genau wie in Hawara.dc.html, Takt 150 ms:
+   - Ruhe: blinzelt (jedes 24. Bild).
+   - Arbeitet: Arme abwechselnd, Beine trippeln, Augen unten (Wechsel alle 2 Takte).
+   - Frage/Freigabe: orange (#D97757), weiße Karte mit orangem „!“ und dünnem dunklen Rand rechts, Welle −1/1/3/1, rechter Arm hält die Karte, daneben wie bisher die Zahl offener Karten in Orange.
+   - Fertig: nach jedem Stop etwa 3 s hüpfen, Arme hoch, Augen ^ ^, danach Ruhe (Frage hat immer Vorrang).
+   - Fehler (serverError): Augen x x, Arme hängen, keine Bewegung.
+   Tests für jedes Bild (Pixelzahl, Augenlöcher, Kartenposition) und für die Zustandswahl (Vorrang Frage > Fehler > Arbeitet > Fertig > Ruhe – Reihenfolge an der bestehenden Logik in updateStatusIcon prüfen).
+2. Menüleiste in AppController: 1,5 pt pro Pixel, gerendert als NSImage mit @2x, scharfe Kanten (keine Kantenglättung). Ruhe/Arbeitet/Fertig/Fehler als Schablone (isTemplate, passt sich hell/dunkel an), Frage farbig. Animation über einen Timer, der nur läuft, wenn sich etwas bewegt; bei „Bewegung reduzieren“ (accessibilityDisplayShouldReduceMotion) nur ein ruhiges Bild. Kontrast der weißen Karte auf heller Menüleiste prüfen (Rand muss sichtbar sein). CPU im Leerlauf messen und in der Abnahme festhalten.
+3. App-Icons: alle vier aus AppIcons.dc.html (A Orange auf Schwarz, B Weiß auf Orange, C Mit Karte, D Unter der Notch) per Swift-Skript als .icns (iconutil, alle Größen bis 1024, Apple-Raster: 824er Fläche auf 1024) nach Resources/, build.sh kopiert sie ins Bundle, Standard ist A (CFBundleIconFile). Im Menü ein Untermenü „App-Icon“ mit A–D. Vorher prüfen, ob NSWorkspace.setIcon die Signatur des Bundles bricht (codesign --verify); wenn ja, Wahl stattdessen über ICON=A…D scripts/build.sh und im Menü nur den Hinweis darauf.
+4. Belege: swift test grün, scripts/abnahme.sh grün, neue Screenshots der Menüleiste je Zustand (hell und dunkel) und der vier Icons in docs/screenshots/, README (Abschnitt Menüleiste, Tabelle oben) aktualisiert, ABNAHME-HAWARA.md mit Belegen zu jedem Punkt. Pro Punkt ein Git-Commit.
+5. Grenzen: Keine Änderung an ~/.claude/settings.json, keine Hooks anfassen. Die installierte App erst nach meinem ausdrücklichen Ok ersetzen (scripts/install.sh), vorher nur build/ClaudeKarte.app bauen und testen. Kein Push.

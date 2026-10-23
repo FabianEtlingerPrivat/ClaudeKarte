@@ -94,3 +94,12 @@ public struct MenuModel: Sendable, Equatable {
         return TextTools.display(flat, maxChars: maxChars, maxLines: 1)
     }
 }
+
+extension HawaraSprite {
+    /// Zustand des Menüleisten-Symbols aus dem Store (wie `updateStatusIcon` der App).
+    @MainActor
+    public static func state(store: KarteStore, serverError: Bool, now: Date) -> State {
+        state(waiting: MenuModel.make(store: store).isWaiting, serverError: serverError,
+              working: store.sessions.values.contains { $0.phase == .working }, lastStop: store.lastStopAt, now: now)
+    }
+}

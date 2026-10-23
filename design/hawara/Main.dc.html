@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Hawara in der Menüleiste</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#B4532F}a:hover{color:#8A3E22}
+</style>
+</helmet>
+<div style="width: 1320px; height: 1180px; box-sizing: border-box; padding: 56px; background: #FAF9F5; color: #141413; font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 10px; max-width: 760px">
+<span style="font: 500 12px/1 'JetBrains Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #6B6A64">ClaudeKarte · Menüleisten-Symbol</span>
+<h1 style="margin: 0; font-size: 44px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em">Der Claude-Code-Hawara</h1>
+<p style="margin: 0; font-size: 16px; line-height: 1.5; color: #3D3D3A">Schwarz oder weiß wie die anderen Symbole in der Menüleiste. Nur wenn eine Frage oder Freigabe wartet, wird er orange und winkt mit einer Karte. Alle Zustände laufen hier live.</p>
+</div>
+<div style="display: flex; flex-direction: column">
+<div style="display: grid; grid-template-columns: 280px 250px 250px minmax(0, 1fr); gap: 32px; padding-bottom: 12px; font: 500 11px/1.3 'JetBrains Mono', monospace; letter-spacing: 0.06em; text-transform: uppercase; color: #6B6A64">
+<span>Zustand</span>
+<span>Menüleiste hell · Originalgröße</span>
+<span>Menüleiste dunkel · Originalgröße</span>
+<span>Vergrößert</span>
+</div>
+<sc-for list="{{zustaende}}" as="s" hint-placeholder-count="5">
+<div style="display: grid; grid-template-columns: 280px 250px 250px minmax(0, 1fr); gap: 32px; align-items: center; padding: 22px 0; border-top: 1px solid #E3E1D8">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 10px">
+<h2 style="margin: 0; font-size: 22px; line-height: 1.2; font-weight: 600">{{s.name}}</h2>
+<span style="font: 500 11px/1 'JetBrains Mono', monospace; letter-spacing: 0.04em; text-transform: uppercase; padding: 5px 7px; border-radius: 6px; background: #EDEBE3; color: #5E5D59">{{s.tag}}</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.45; color: #3D3D3A">{{s.wann}}</p>
+<p style="margin: 0; font-size: 14px; line-height: 1.45; color: #5E5D59">{{s.wie}}</p>
+</div>
+<div style="height: 28px; border-radius: 8px; background: #E9E8E6; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 12px; color: #1D1D1F; font-size: 13px">
+<div style="display: flex; align-items: center; gap: 4px">
+<dc-import name="Hawara" zustand="{{s.zustand}}" px="1.5" ink="#1D1D1F" akzent="{{akzent}}" karte="{{karte}}" hint-size="32px,17px"></dc-import>
+<sc-if value="{{s.badge}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 600; color: {{akzent}}; font-variant-numeric: tabular-nums">2</span></sc-if>
+</div>
+<svg width="16" height="12" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round"><path d="M1.5 4.5a9.5 9.5 0 0 1 13 0M4.2 7.2a5.6 5.6 0 0 1 7.6 0"></path><circle cx="8" cy="10" r="1.2" style="fill: currentColor; stroke: none"></circle></svg>
+<span>Fr. 23. Okt. 14:05</span>
+</div>
+<div style="height: 28px; border-radius: 8px; background: #2C2B2A; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 12px; color: #FFFFFF; font-size: 13px">
+<div style="display: flex; align-items: center; gap: 4px">
+<dc-import name="Hawara" zustand="{{s.zustand}}" px="1.5" ink="#FFFFFF" akzent="{{akzent}}" karte="{{karte}}" hint-size="32px,17px"></dc-import>
+<sc-if value="{{s.badge}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 600; color: {{akzent}}; font-variant-numeric: tabular-nums">2</span></sc-if>
+</div>
+<svg width="16" height="12" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round"><path d="M1.5 4.5a9.5 9.5 0 0 1 13 0M4.2 7.2a5.6 5.6 0 0 1 7.6 0"></path><circle cx="8" cy="10" r="1.2" style="fill: currentColor; stroke: none"></circle></svg>
+<span>Fr. 23. Okt. 14:05</span>
+</div>
+<div style="height: 120px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E3E1D8; display: flex; align-items: center; justify-content: center">
+<dc-import name="Hawara" zustand="{{s.zustand}}" px="6" ink="#141413" akzent="{{akzent}}" karte="{{karte}}" hint-size="126px,66px"></dc-import>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"akzent":{"editor":"color","default":"#D97757","options":["#D97757","#E07A5F","#C96442"]},"karte":{"editor":"enum","options":["weiss","schwarz"],"default":"weiss"},"$preview":{"width":1320,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      akzent: this.props.akzent ?? '#D97757',
+      karte: this.props.karte ?? 'weiss',
+      zustaende: [
+        { zustand: 'ruhe', name: 'Ruhe', tag: 'Basis', badge: false,
+          wann: 'Keine Sitzung arbeitet, nichts wartet.',
+          wie: 'Steht still und blinzelt alle paar Sekunden.' },
+        { zustand: 'arbeitet', name: 'Arbeitet', tag: 'Bewegt', badge: false,
+          wann: 'Mindestens eine Sitzung arbeitet gerade.',
+          wie: 'Tippt abwechselnd mit den Armen, trippelt mit den Beinen und schaut nach unten.' },
+        { zustand: 'frage', name: 'Frage / Freigabe', tag: 'Orange', badge: true,
+          wann: 'Eine Freigabe oder Frage wartet auf dich.',
+          wie: 'Wird orange und winkt mit einer Karte. Daneben steht die Zahl offener Karten.' },
+        { zustand: 'fertig', name: 'Fertig', tag: 'Optional', badge: false,
+          wann: 'Claude ist gerade fertig geworden, für etwa 3 Sekunden.',
+          wie: 'Hüpft kurz, reißt die Arme hoch, Augen als ^ ^.' },
+        { zustand: 'fehler', name: 'Fehler', tag: 'Optional', badge: false,
+          wann: 'Der lokale Server der App läuft nicht.',
+          wie: 'Augen als x x, die Arme hängen. Keine Bewegung.' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
