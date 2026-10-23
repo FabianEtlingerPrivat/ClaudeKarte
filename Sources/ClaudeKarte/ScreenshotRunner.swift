@@ -46,6 +46,11 @@ struct ScreenshotRunner {
             report.append("\(menuName): FEHLER beim Abbild des Menüleisten-Knopfs")
         }
         report += await hawaraShots(number: states.count + 2)
+        if let icons = controller.statusMenu?.items.first(where: { $0.title == "App-Icon" })?.submenu {
+            report.append("Menü „App-Icon“: " + icons.items.filter { !$0.isSeparatorItem }.map {
+                ($0.state == .on ? "✓ " : "") + $0.title + ($0.image != nil ? " [Bild \(Int($0.image!.size.width)) pt]" : "")
+            }.joined(separator: " | "))
+        }
         let model = MenuModel.make(store: controller.store)
         report.append("Menü (MenuModel): \(model.pendingCount) offen, Zahl \(model.badge ?? "-"), wartet \(model.isWaiting)")
         for session in model.sessions {

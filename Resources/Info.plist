@@ -6,6 +6,8 @@
     <string>de</string>
     <key>CFBundleExecutable</key>
     <string>ClaudeKarte</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon-A</string>
     <key>CFBundleIdentifier</key>
     <string>local.claudekarte.app</string>
     <key>CFBundleInfoDictionaryVersion</key>

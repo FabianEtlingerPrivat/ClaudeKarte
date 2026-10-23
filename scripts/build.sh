@@ -8,6 +8,7 @@
 #   scripts/build.sh            # Release
 #   CONFIG=debug scripts/build.sh
 #   BUILDER=xcodebuild scripts/build.sh   # xcodebuild erzwingen
+#   ICON=C scripts/build.sh               # App-Icon A–D (Standard A, siehe Resources/AppIcon-*.icns)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,6 +16,8 @@ cd "$ROOT"
 
 CONFIG="${CONFIG:-release}"
 BUILDER="${BUILDER:-auto}"
+ICON="${ICON:-A}"
+[[ "$ICON" =~ ^[ABCD]$ ]] || { echo "ICON muss A, B, C oder D sein (nicht '$ICON')." >&2; exit 2; }
 APP="$ROOT/build/ClaudeKarte.app"
 
 if [[ "$BUILDER" == "auto" ]]; then
@@ -40,8 +43,12 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ClaudeKarte"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+# Alle vier Icons ins Bundle (das Menü zeigt sie), gewählt wird eins über CFBundleIconFile.
+# Nicht NSWorkspace.setIcon: das legt Dateien ins Bundle und bricht die Signatur.
+cp "$ROOT"/Resources/AppIcon-[ABCD].icns "$APP/Contents/Resources/"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon-$ICON" "$APP/Contents/Info.plist"
 
 # Lokal signieren: mit eigenem Zertifikat, falls angegeben, sonst ad hoc.
 IDENTITY="${CLAUDEKARTE_SIGN_IDENTITY:--}"
 codesign --force --sign "$IDENTITY" --timestamp=none "$APP" >/dev/null
-echo "Fertig: $APP (gebaut mit $BUILDER, signiert mit '${IDENTITY}')"
+echo "Fertig: $APP (gebaut mit $BUILDER, App-Icon $ICON, signiert mit '${IDENTITY}')"

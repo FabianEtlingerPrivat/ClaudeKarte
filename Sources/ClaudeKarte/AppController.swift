@@ -477,6 +477,7 @@ final class AppController: NSObject {
 
     /// Für Screenshots: der Menüleisten-Knopf.
     var statusButton: NSStatusBarButton? { statusItem?.button }
+    var statusMenu: NSMenu? { statusItem?.menu }
 
     private func rebuildMenu() {
         let menu = NSMenu()
@@ -529,9 +530,41 @@ final class AppController: NSObject {
         let demoItem = NSMenuItem(title: "Demo", action: nil, keyEquivalent: "")
         demoItem.submenu = demo
         menu.addItem(demoItem)
+        menu.addItem(appIconMenuItem())
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem?.menu = menu
+    }
+
+    static let appIcons: [(String, String)] = [
+        ("A", "Orange auf Schwarz"), ("B", "Weiß auf Orange"), ("C", "Mit Karte"), ("D", "Unter der Notch"),
+    ]
+
+    /// Untermenü „App-Icon“: zeigt A–D und welches gerade gilt. Umschalten geht nur beim Bauen
+    /// (`ICON=B scripts/build.sh`), denn `NSWorkspace.setIcon` legt Dateien ins Bundle und bricht die Signatur.
+    private func appIconMenuItem() -> NSMenuItem {
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        let current = (Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String) ?? ""
+        for (key, label) in Self.appIcons {
+            let item = NSMenuItem(title: "\(key) · \(label)", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            item.state = current == "AppIcon-\(key)" ? .on : .off
+            if let url = Bundle.main.url(forResource: "AppIcon-\(key)", withExtension: "icns"), let image = NSImage(contentsOf: url) {
+                image.size = CGSize(width: 16, height: 16)
+                item.image = image
+            }
+            sub.addItem(item)
+        }
+        sub.addItem(.separator())
+        for line in ["Wechseln beim Bauen: ICON=B scripts/build.sh", "danach die App neu installieren (Signatur bleibt gültig)"] {
+            let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            sub.addItem(item)
+        }
+        let item = NSMenuItem(title: "App-Icon", action: nil, keyEquivalent: "")
+        item.submenu = sub
+        return item
     }
 
     // MARK: - Demo
