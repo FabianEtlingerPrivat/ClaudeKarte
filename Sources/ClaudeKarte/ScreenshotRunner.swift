@@ -45,6 +45,7 @@ struct ScreenshotRunner {
         } else {
             report.append("\(menuName): FEHLER beim Abbild des Menüleisten-Knopfs")
         }
+        report += await hawaraShots(number: states.count + 2)
         let model = MenuModel.make(store: controller.store)
         report.append("Menü (MenuModel): \(model.pendingCount) offen, Zahl \(model.badge ?? "-"), wartet \(model.isWaiting)")
         for session in model.sessions {
@@ -92,7 +93,7 @@ struct ScreenshotRunner {
     }
 
     /// Abbild des Menüleisten-Knopfs (`cacheDisplay`) auf einem nachgezeichneten dunklen Menüleisten-Streifen.
-    private func captureStatusButton(_ button: NSStatusBarButton) -> NSBitmapImageRep? {
+    private func captureStatusButton(_ button: NSStatusBarButton, background: NSColor = NSColor(white: 0.16, alpha: 1)) -> NSBitmapImageRep? {
         button.layoutSubtreeIfNeeded()
         guard let raw = button.bitmapImageRepForCachingDisplay(in: button.bounds) else { return nil }
         button.cacheDisplay(in: button.bounds, to: raw)
@@ -105,10 +106,175 @@ struct ScreenshotRunner {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSColor(white: 0.16, alpha: 1).setFill()
+        background.setFill()
         CGRect(origin: .zero, size: size).fill()
         raw.draw(in: CGRect(x: pad, y: (size.height - button.bounds.height) / 2, width: button.bounds.width, height: button.bounds.height),
                  from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        return rep
+    }
+
+    /// Hawara je Zustand auf heller und dunkler Menüleiste (echter Knopf mit erzwungenem Erscheinungsbild),
+    /// eine Übersicht mit allen Bildern vergrößert, und Prüfungen: Kantenglättung, Größe, Kontrast der Karte.
+    private func hawaraShots(number: Int) async -> [String] {
+        var report: [String] = []
+        guard let button = controller.statusButton else { return ["Hawara: FEHLER, kein Menüleisten-Knopf"] }
+        let states: [(HawaraSprite.State, Int)] = [(.idle, 0), (.working, 0), (.waiting, 0), (.done, 1), (.error, 0)]
+        let bars: [(String, NSAppearance.Name, NSColor)] = [
+            ("hell", .aqua, NSColor(srgbRed: 0xE9 / 255, green: 0xE8 / 255, blue: 0xE6 / 255, alpha: 1)),
+            ("dunkel", .darkAqua, NSColor(srgbRed: 0x2C / 255, green: 0x2B / 255, blue: 0x2A / 255, alpha: 1)),
+        ]
+        var strips: [String: NSBitmapImageRep] = [:]
+        for (state, t) in states {
+            controller.hawaraOverride = (state, t)
+            try? await Task.sleep(for: .milliseconds(120))
+            for (name, appearance, color) in bars {
+                button.appearance = NSAppearance(named: appearance)
+                button.needsDisplay = true
+                let file = String(format: "%02d-hawara-%@-%@", number, state.rawValue, name)
+                if let rep = captureStatusButton(button, background: color) {
+                    write(rep, to: directory.appendingPathComponent("\(file).png"))
+                    strips["\(state.rawValue)-\(name)"] = rep
+                }
+            }
+            button.appearance = nil
+            let image = button.image
+            let bitmap = image?.representations.first as? NSBitmapImageRep
+            report.append("Hawara \(state.rawValue) (Takt \(t)): Bild \(image?.size ?? .zero) pt, Bitmap \(bitmap.map { "\($0.pixelsWide)x\($0.pixelsHigh)" } ?? "-") px, "
+                + "Schablone \(image?.isTemplate ?? false), Alphawerte \(bitmap.map { alphaValues($0, width: spriteWidth(state)) } ?? "-"), "
+                + "Hinweis \"\(button.toolTip ?? "")\"")
+        }
+        controller.hawaraOverride = nil
+        report.append(contentsOf: cardContrast(bars: bars.map { ($0.0, $0.2) } + [("weiß (ungünstigster Fall)", .white)]))
+        if let sheet = hawaraSheet(strips: strips, states: states.map(\.0)) {
+            write(sheet, to: directory.appendingPathComponent(String(format: "%02d-hawara-zustaende.png", number)))
+        }
+        return report
+    }
+
+    /// Namen wie in `design/hawara/Main.dc.html`.
+    static let hawaraNames: [HawaraSprite.State: NSString] = [
+        .idle: "Ruhe", .working: "Arbeitet", .waiting: "Frage / Freigabe", .done: "Fertig", .error: "Fehler",
+    ]
+
+    private func spriteWidth(_ state: HawaraSprite.State) -> Int {
+        HawaraSprite.frame(state, t: 0).columns * HawaraImage.devicePixels + 2 * HawaraImage.inset
+    }
+
+    /// Verschiedene Alphawerte im Bereich der Figur (ohne die Zahl): {0, 255} heißt keine Kantenglättung.
+    private func alphaValues(_ rep: NSBitmapImageRep, width: Int) -> String {
+        var seen = Set<Int>()
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<min(width, rep.pixelsWide) {
+                var p = [Int](repeating: 0, count: 4)
+                rep.getPixel(&p, atX: x, y: y)
+                seen.insert(p[3])
+            }
+        }
+        return "{" + seen.sorted().map(String.init).joined(separator: ",") + "}"
+    }
+
+    /// Kontrast des Kartenrands: äußere Hälfte gegen die Menüleiste, innere gegen das Weiß der Karte (WCAG-Verhältnis).
+    private func cardContrast(bars: [(String, NSColor)]) -> [String] {
+        let frame = HawaraSprite.frame(.waiting, t: 2)
+        guard let rep = HawaraImage.image(frame, badge: nil).representations.first as? NSBitmapImageRep, let card = frame.card else { return [] }
+        let d = HawaraImage.devicePixels, inset = HawaraImage.inset
+        // Rechte Kante der Karte, mittlere Zeile (Bitmap-Zeilen von oben gezählt).
+        let row = inset + (card.y + 1 + card.height / 2) * d
+        let right = inset + (card.x + card.width) * d
+        func pixel(_ x: Int) -> (r: Double, g: Double, b: Double, a: Double) {
+            var p = [Int](repeating: 0, count: 4)
+            rep.getPixel(&p, atX: x, y: row)
+            let a = Double(p[3]) / 255
+            // Unvormultipliziert lesen.
+            return a == 0 ? (0, 0, 0, 0) : (Double(p[0]) / 255 / a, Double(p[1]) / 255 / a, Double(p[2]) / 255 / a, a)
+        }
+        func over(_ p: (r: Double, g: Double, b: Double, a: Double), _ bg: (Double, Double, Double)) -> (Double, Double, Double) {
+            (p.r * p.a + bg.0 * (1 - p.a), p.g * p.a + bg.1 * (1 - p.a), p.b * p.a + bg.2 * (1 - p.a))
+        }
+        func luminance(_ c: (Double, Double, Double)) -> Double {
+            func l(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * l(c.0) + 0.7152 * l(c.1) + 0.0722 * l(c.2)
+        }
+        func ratio(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
+            let (x, y) = (luminance(a), luminance(b))
+            return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        func hex(_ c: (Double, Double, Double)) -> String {
+            String(format: "#%02X%02X%02X", Int((c.0 * 255).rounded()), Int((c.1 * 255).rounded()), Int((c.2 * 255).rounded()))
+        }
+        let outer = pixel(right), inner = pixel(right - 1), inside = pixel(right - 3)
+        var lines = ["Karte (Frage, Takt 2): Pixel rechts außen a=\(String(format: "%.2f", outer.a)), innen a=\(String(format: "%.2f", inner.a)), Karte \(hex(over(inside, (0, 0, 0))))"]
+        for (name, color) in bars {
+            let c = color.usingColorSpace(.sRGB)!
+            let bg = (Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
+            let o = over(outer, bg), i = over(inner, bg), white = over(inside, bg)
+            lines.append("Kontrast Karte auf Menüleiste \(name) \(hex(bg)): Rand außen \(hex(o)) zur Leiste \(String(format: "%.2f", ratio(o, bg))):1, "
+                + "Rand innen \(hex(i)) zur Karte \(String(format: "%.2f", ratio(i, white))):1, Karte zur Leiste \(String(format: "%.2f", ratio(white, bg))):1")
+        }
+        return lines
+    }
+
+    /// Übersicht wie `design/hawara/Main.dc.html`: je Zustand hell, dunkel und alle Bilder eines Durchlaufs vergrößert.
+    private func hawaraSheet(strips: [String: NSBitmapImageRep], states: [HawaraSprite.State]) -> NSBitmapImageRep? {
+        let rowHeight: CGFloat = 96, labelWidth: CGFloat = 170, stripWidth: CGFloat = 120, zoom: CGFloat = 4
+        let width: CGFloat = 1240, height = rowHeight * CGFloat(states.count) + 20
+        let scale: CGFloat = 2
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * scale), pixelsHigh: Int(height * scale),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = CGSize(width: width, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.current = ctx
+        ctx.imageInterpolation = .none
+        NSColor(srgbRed: 0xFA / 255, green: 0xF9 / 255, blue: 0xF5 / 255, alpha: 1).setFill()
+        CGRect(x: 0, y: 0, width: width, height: height).fill()
+        let ink = NSColor(srgbRed: 0x14 / 255, green: 0x14 / 255, blue: 0x13 / 255, alpha: 1)
+        let label: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: ink]
+        for (i, state) in states.enumerated() {
+            let top = height - 10 - rowHeight * CGFloat(i)
+            let mid = top - rowHeight / 2
+            (Self.hawaraNames[state] ?? state.rawValue as NSString)
+                .draw(at: CGPoint(x: 16, y: mid - 9), withAttributes: label)
+            var x = labelWidth
+            for name in ["hell", "dunkel"] {
+                if let strip = strips["\(state.rawValue)-\(name)"] {
+                    let w = min(stripWidth, strip.size.width), h = strip.size.height
+                    strip.draw(in: CGRect(x: x, y: mid - h / 2, width: w, height: h), from: CGRect(x: 0, y: 0, width: w, height: h),
+                               operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+                }
+                x += stripWidth + 16
+            }
+            // Alle verschiedenen Bilder eines Durchlaufs (24 Takte), vergrößert.
+            var frames: [HawaraSprite.Frame] = []
+            for t in 0..<24 where !frames.contains(HawaraSprite.frame(state, t: t)) { frames.append(HawaraSprite.frame(state, t: t)) }
+            for frame in frames {
+                let fw = CGFloat(frame.columns) * zoom, fh = CGFloat(HawaraSprite.rowCount) * zoom
+                guard x + fw < width - 8 else { break }
+                let box = CGRect(x: x - 6, y: mid - fh / 2 - 6, width: fw + 12, height: fh + 12)
+                NSColor.white.setFill()
+                NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).fill()
+                let image = HawaraImage.image(frame, badge: nil)
+                image.isTemplate = false
+                let target = CGRect(x: x, y: mid - fh / 2, width: fw, height: fh)
+                let inset = CGFloat(HawaraImage.inset) / HawaraImage.scale * zoom / HawaraImage.pointsPerPixel
+                let drawRect = target.insetBy(dx: -inset, dy: -inset)
+                if frame.isAccent {
+                    image.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)
+                } else {
+                    // Schablone in Tinte einfärben.
+                    let tinted = NSImage(size: image.size, flipped: false) { r in
+                        image.draw(in: r)
+                        ink.set()
+                        r.fill(using: .sourceAtop)
+                        return true
+                    }
+                    tinted.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)
+                }
+                x += fw + 22
+            }
+        }
         return rep
     }
 

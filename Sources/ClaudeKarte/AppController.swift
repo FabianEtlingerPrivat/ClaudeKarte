@@ -10,6 +10,8 @@ struct LaunchOptions {
     var demo: String?
     /// Kein globales Kürzel anmelden (für Tests, damit sie dem Nutzer kein Kürzel wegnehmen).
     var noHotKey = false
+    /// Wie „Bewegung reduzieren" in den Bedienungshilfen (zum Prüfen, ohne die Systemeinstellung zu ändern).
+    var reduceMotion = false
 
     static func parse(_ args: [String], environment: [String: String]) -> LaunchOptions {
         var o = LaunchOptions()
@@ -24,6 +26,8 @@ struct LaunchOptions {
                 o.testAPI = true
             case "--no-hotkey":
                 o.noHotKey = true
+            case "--reduce-motion":
+                o.reduceMotion = true
             case "--screenshots" where i + 1 < args.count:
                 o.screenshotsDir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
                 i += 1
@@ -60,6 +64,17 @@ final class AppController: NSObject {
     private(set) var hotKeySpec: HotKeySpec?
     private var hotKeyProblem: String?
     private var keyMonitor: Any?
+    private var hawaraTimer: Timer?
+    private var hawaraState: HawaraSprite.State?
+    /// Beginn des aktuellen Zustands (Takt 0).
+    private var hawaraStart = Date()
+    private var hawaraShown: (frame: HawaraSprite.Frame, badge: String?)?
+    /// Gezeichnete Bilder je Bild und Zahl (ein Durchlauf hat höchstens vier verschiedene).
+    private var hawaraImages: [HawaraImageKey: NSImage] = [:]
+    /// Für Screenshots: fester Zustand und Takt statt der echten Anzeige.
+    var hawaraOverride: (state: HawaraSprite.State, t: Int)? {
+        didSet { updateStatusIcon() }
+    }
 
     init(options: LaunchOptions) {
         self.options = options
@@ -401,59 +416,63 @@ final class AppController: NSObject {
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
+        item.button?.imagePosition = .imageOnly
+        // „Bewegung reduzieren" kann sich jederzeit ändern.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStatusIcon() }
+        }
         updateStatusIcon()
         rebuildMenu()
     }
 
+    /// Der Hawara in der Menüleiste. Vorrang: Frage > Fehler > Arbeitet > Fertig > Ruhe.
+    /// Der Timer läuft nur bis zum nächsten Bildwechsel (bzw. bis „Fertig" endet), in Ruhe also nur zum Blinzeln.
     private func updateStatusIcon() {
+        hawaraTimer?.invalidate()
+        hawaraTimer = nil
         let model = MenuModel.make(store: store)
-        let sessions = store.sessions.values
-        let symbol: String
-        if model.isWaiting {
-            symbol = "exclamationmark.bubble.fill"
-        } else if sessions.contains(where: { $0.phase == .working }) {
-            symbol = "ellipsis.bubble.fill"
-        } else if serverError != nil {
-            symbol = "bubble.left.and.exclamationmark.bubble.right"
-        } else {
-            symbol = "bubble.left"
+        let now = Date()
+        let state = hawaraOverride?.state ?? HawaraSprite.state(store: store, serverError: serverError != nil, now: now)
+        if state != hawaraState {
+            hawaraState = state
+            hawaraStart = now
         }
+        let still = options.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Kleiner Zuschlag, damit ein pünktlich feuernder Timer nicht knapp vor dem neuen Takt landet.
+        let t = hawaraOverride?.t ?? (still ? 0 : Int((now.timeIntervalSince(hawaraStart) + 0.005) / HawaraSprite.tick))
+        let frame = HawaraSprite.frame(state, t: t)
+        let badge = frame.isAccent ? model.badge : nil
         guard let button = statusItem?.button else { return }
-        button.title = ""
-        if model.isWaiting {
-            // Farbiges Bild (keine Schablone): orangefarbenes Symbol und daneben die Zahl offener Karten.
-            button.image = Self.badgeImage(symbol: symbol, badge: model.badge)
-            button.imagePosition = .imageOnly
-        } else {
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: KarteInfo.name)
-            image?.isTemplate = true
+        if hawaraShown?.frame != frame || hawaraShown?.badge != badge {
+            hawaraShown = (frame, badge)
+            let key = HawaraImageKey(frame: frame, badge: badge)
+            if hawaraImages.count > 64 { hawaraImages.removeAll() }
+            let image = hawaraImages[key] ?? HawaraImage.image(frame, badge: badge)
+            hawaraImages[key] = image
             button.image = image
         }
-        button.toolTip = model.pendingCount > 0 ? "\(KarteInfo.name): \(model.pendingCount) offen" : KarteInfo.name
-        button.setAccessibilityLabel(model.pendingCount > 0 ? "\(KarteInfo.name), \(model.pendingCount) offen" : KarteInfo.name)
-    }
+        let status = HawaraImage.description(state)
+        button.toolTip = model.pendingCount > 0 ? "\(KarteInfo.name): \(model.pendingCount) offen" : "\(KarteInfo.name): \(status)"
+        button.setAccessibilityLabel(model.pendingCount > 0 ? "\(KarteInfo.name), \(model.pendingCount) offen" : "\(KarteInfo.name), \(status)")
 
-    static func badgeImage(symbol: String, badge: String?) -> NSImage {
-        let orange = NSColor.systemOrange
-        // Zwei Farben, damit das Ausrufezeichen in der Blase sichtbar bleibt.
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium).applying(.init(paletteColors: [.white, orange]))
-        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
-        let text = badge.map {
-            NSAttributedString(string: $0, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold), .foregroundColor: orange])
+        guard hawaraOverride == nil else { return }
+        var fire: Date?
+        if !still, let next = HawaraSprite.nextChange(state, after: t) {
+            fire = hawaraStart.addingTimeInterval(Double(next) * HawaraSprite.tick)
         }
-        let iconSize = icon?.size ?? CGSize(width: 16, height: 16)
-        let textSize = text?.size() ?? .zero
-        let height: CGFloat = 18
-        let size = CGSize(width: ceil(iconSize.width + (text != nil ? 3 + textSize.width : 0)), height: height)
-        let image = NSImage(size: size, flipped: false) { _ in
-            icon?.draw(in: CGRect(x: 0, y: (height - iconSize.height) / 2, width: iconSize.width, height: iconSize.height))
-            text?.draw(at: CGPoint(x: iconSize.width + 3, y: (height - textSize.height) / 2))
-            return true
+        if state == .done, let stop = store.lastStopAt {
+            let end = stop.addingTimeInterval(HawaraSprite.doneDuration)
+            fire = min(fire ?? end, end)
         }
-        image.isTemplate = false
-        image.accessibilityDescription = KarteInfo.name
-        return image
+        guard let fire else { return }
+        let timer = Timer(fire: fire, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStatusIcon() }
+        }
+        timer.tolerance = 0.02
+        // Auch bei offenem Menü weiter animieren.
+        RunLoop.main.add(timer, forMode: .common)
+        hawaraTimer = timer
     }
 
     /// Für Screenshots: der Menüleisten-Knopf.
@@ -690,6 +709,11 @@ final class AppController: NSObject {
 
     // Für Screenshots: Panel und Geometrie.
     var notchPanel: NotchPanel { panel }
+}
+
+struct HawaraImageKey: Hashable {
+    var frame: HawaraSprite.Frame
+    var badge: String?
 }
 
 extension HookInput {

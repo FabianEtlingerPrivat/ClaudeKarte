@@ -45,12 +45,12 @@ public enum HawaraSprite {
         public var description: String { "(\(x),\(y))" }
     }
 
-    public struct Rect: Equatable, Sendable {
+    public struct Rect: Hashable, Sendable {
         public var x: Int, y: Int, width: Int, height: Int
     }
 
     /// Ein Bild der Figur. Koordinaten in Rasterpixeln, y nach unten, sichtbar sind die Zeilen −1…9.
-    public struct Frame: Equatable, Sendable {
+    public struct Frame: Hashable, Sendable {
         public var state: State
         /// 16 Spalten, bei „Frage“ 21.
         public var columns: Int
