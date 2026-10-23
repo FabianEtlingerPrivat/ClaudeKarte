@@ -12,7 +12,18 @@ Panel-Rahmen: (481.0, 236.0, 508.0, 720.0)
 10-frage-abbrechen: Karte (Pixel) (56.0, 0.0, 905.0, 743.0), Bild 1016x1440
 11-freigabe-stoppen: Karte (Pixel) (56.0, 0.0, 905.0, 509.0), Bild 1016x1440
 12-blaettern: Karte (Pixel) (56.0, 0.0, 903.0, 519.0), Bild 1016x1440
-13-menueleiste: Knopf (47.0, 22.0), Bild (31.0, 18.0), Schablone false, Hinweis "ClaudeKarte: 3 offen"
+13-menueleiste: Knopf (61.0, 22.0), Bild (45.0, 17.5), Schablone false, Hinweis "ClaudeKarte: 3 offen"
+Hawara ruhe (Takt 0): Bild (25.0, 17.5) pt, Bitmap 50x35 px, Schablone true, Alphawerte {0,255}, Hinweis "ClaudeKarte: 3 offen"
+Hawara arbeitet (Takt 0): Bild (25.0, 17.5) pt, Bitmap 50x35 px, Schablone true, Alphawerte {0,255}, Hinweis "ClaudeKarte: 3 offen"
+Hawara frage (Takt 0): Bild (45.0, 17.5) pt, Bitmap 90x35 px, Schablone false, Alphawerte {0,77,255}, Hinweis "ClaudeKarte: 3 offen"
+Hawara fertig (Takt 1): Bild (25.0, 17.5) pt, Bitmap 50x35 px, Schablone true, Alphawerte {0,255}, Hinweis "ClaudeKarte: 3 offen"
+Hawara fehler (Takt 0): Bild (25.0, 17.5) pt, Bitmap 50x35 px, Schablone true, Alphawerte {0,255}, Hinweis "ClaudeKarte: 3 offen"
+Karte (Frage, Takt 2): Pixel rechts außen a=0.30, innen a=1.00, Karte #FFFFFF
+Kontrast Karte auf Menüleiste hell #E9E8E6: Rand außen #A3A2A1 zur Leiste 2.08:1, Rand innen #B2B2B2 zur Karte 2.12:1, Karte zur Leiste 1.22:1
+Kontrast Karte auf Menüleiste dunkel #2C2B2A: Rand außen #1F1E1D zur Leiste 1.18:1, Rand innen #B2B2B2 zur Karte 2.12:1, Karte zur Leiste 14.13:1
+Kontrast Karte auf Menüleiste weiß (ungünstigster Fall) #FFFFFF: Rand außen #B2B2B2 zur Leiste 2.12:1, Rand innen #B2B2B2 zur Karte 2.12:1, Karte zur Leiste 1.00:1
+15-app-icons: Icons im Bundle A (1024/512/512/256/256/128/64/32/32/16 px), B (1024/512/512/256/256/128/64/32/32/16 px), C (1024/512/512/256/256/128/64/32/32/16 px), D (1024/512/512/256/256/128/64/32/32/16 px); CFBundleIconFile AppIcon-A
+Menü „App-Icon“: ✓ A · Orange auf Schwarz [Bild 16 pt] | B · Weiß auf Orange [Bild 16 pt] | C · Mit Karte [Bild 16 pt] | D · Unter der Notch [Bild 16 pt] | Wechseln beim Bauen: ICON=B scripts/build.sh | danach die App neu installieren (Signatur bleibt gültig)
 Menü (MenuModel): 3 offen, Zahl 3, wartet true
   website – wartet auf dich · 1 offen
       Datei schreiben: /Users/fabianetlinger/Projekte/website/inde …
@@ -20,6 +31,6 @@ Menü (MenuModel): 3 offen, Zahl 3, wartet true
     ✓ Befehl ausführen: python3 sync.py --dry-run
   claude-karte – wartet auf dich · 1 offen
       Frage: Welche Akzentfarbe soll die Karte bekommen?
-Fokus-Probe: vorn vorher com.apple.Terminal; mit Fokus: Panel Key-Window true, App aktiv true, vorn com.apple.Terminal; nach Abgabe: Panel Key-Window false, App aktiv false (nach 0,5 s false), Key-Window der App keins, vorn com.apple.Terminal
+Fokus-Probe: vorn vorher com.apple.FaceTime; mit Fokus: Panel Key-Window true, App aktiv true, vorn com.apple.FaceTime; nach Abgabe: Panel Key-Window false, App aktiv false (nach 0,5 s false), Key-Window der App keins, vorn com.apple.FaceTime
 Kürzel-Probe: RegisterEventHotKey(⌃⌥␣) = 0 (0 = noErr), aktiv true
 99-eingeklappt: Karte (Pixel) (342.0, 0.0, 333.0, 55.0)

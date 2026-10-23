@@ -136,3 +136,16 @@ Vorbereitung (einmalig, nach deinem Ok, siehe README → Installation):
 - [ ] Terminal: Freigabe auslösen, *Stoppen*: Der Befehl läuft nicht, Claude versucht es nicht erneut und wartet auf dich
 - [ ] VS-Code-Panel: dieselben beiden Fälle. Verschwindet die Abfrage im Panel? Hält Claude an? Notieren
 - [ ] Nach Abbrechen/Stoppen zeigt das Menü die Sitzung als „bereit“
+
+## Hawara: Menüleiste und App-Icon
+
+> **Stand 23.10.2026, 19:11:** Die Hawara-Version ist nach deinem Ok installiert: `build/ClaudeKarte.app` (Icon A) nach `/Applications` kopiert und gestartet, Binärdatei identisch mit `build/`, Signatur gültig, Port 53210, Token und Hooks unverändert.
+> Zurück zu v2: App beenden, `.work/ClaudeKarte-v2-backup.app` nach `/Applications/ClaudeKarte.app` kopieren, starten.
+
+Automatisch geprüft sind Bilder, Zustandswahl, Signatur und CPU (siehe [ABNAHME-HAWARA.md](ABNAHME-HAWARA.md)). Die Screenshots zeigen den echten Knopf, aber auf nachgezeichneten Menüleisten, weil das Recht „Bildschirmaufnahme“ fehlt. Darum von Hand:
+
+- [ ] Helle Menüleiste (helles Hintergrundbild): Der Hawara ist schwarz und scharf. Bei einer Freigabe ist die weiße Karte mit ihrem grauen Rand gut zu erkennen
+- [ ] Dunkle Menüleiste: Der Hawara ist weiß, die Karte bei Freigaben weiß mit orangem „!“
+- [ ] *Demo Fertig*: Der Hawara hüpft etwa 3 s und steht dann wieder still
+- [ ] Systemeinstellungen → Bedienungshilfen → Anzeige → *Bewegung reduzieren* an: Der Hawara steht in jedem Zustand still, wechselt aber weiter den Zustand
+- [ ] Menü → *App-Icon*: Haken bei A, die vier Icons sind zu sehen. Finder (`/Applications`) und Aktivitätsanzeige zeigen Icon A

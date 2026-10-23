@@ -1,0 +1,45 @@
+# 2026-10-23 18:59:33 · Commit 82d5f3d · claude plugin validate mod/karte-send
+2.1.308 (Claude Code)
+Validating plugin manifest: /Users/fabianetlinger/Projekte/claude-karte/mod/karte-send/.claude-plugin/plugin.json
+
+Validating hooks: /Users/fabianetlinger/Projekte/claude-karte/mod/karte-send/hooks/hooks.json
+
+  ❯ ./register.ts hooks: session.start, session.end
+  ❯ ./register.ts calls: $.clock.every, $.http.fetch (via pollOnce), $.prompt.submit (via pollOnce), $.session.id (via pollOnce)
+
+Plugin directory checks for /Users/fabianetlinger/Projekte/claude-karte/mod/karte-send. The plugin directory is the catalog that plugins are submitted to; this is a subset of what it runs.
+
+About these checks:
+
+  ❯ hooks/hooks.json names a hooks module (a code file listed under `modules`). The plugin directory has rules of its own for such code, and these checks apply none of them, so passing here does not mean the directory accepts the plugin. The developer portal's own validation applies those rules.
+
+These checks found nothing to report in what they looked at. The notes above say what they did not look at or apply.
+
+The directory also runs a safety scan and a policy review that this command does not.
+
+ℹ Advice (does not change the verdict):
+
+  ❯ /Users/fabianetlinger/Projekte/claude-karte/mod/karte-send/README.md: This README has no line that installs "karte-send" from a marketplace. Add the install line, which works in one step on Claude Code 2.1.275 or later. Validate the folder that holds its marketplace.json to have <owner>/<repo> filled in, and the name its marketplace lists it under.
+      /plugin install karte-send --marketplace <owner>/<repo>
+
+✔ Validation passed
+Exit-Code: 0
+
+# 2026-10-23 18:59:34 · Commit 82d5f3d · claude plugin test mod/karte-send
+
+tests/register.test.ts:
+(pass) karte-send > reicht eine signierte Nachricht der App als eigene Eingabe ein [36.07ms]
+(pass) karte-send > das Token steht nie in der Anfrage, jeder Abruf hat einen neuen Zufallswert [19.18ms]
+(pass) karte-send > gefälschte Nachrichten (fremdes Programm auf dem Port) werden nicht eingereicht [14.14ms]
+(pass) karte-send > ohne Token fragt der Mod nie nach [10.80ms]
+(pass) karte-send > App nicht erreichbar: still bleiben und später neu versuchen [18.03ms]
+(pass) karte-send > falsche oder fremde Antworten werden nicht eingereicht [21.46ms]
+(pass) karte-send > nie zwei Abrufe gleichzeitig [991.43ms]
+(pass) karte-send > nach dem Sitzungsende ist Schluss, nach /clear geht es mit neuer ID weiter [55.28ms]
+(pass) karte-send > HMAC-SHA256 stimmt mit RFC 4231 überein [1.10ms]
+(pass) karte-send > Signatur passt zur App (gleiches Format und gleiche Werte) [0.97ms]
+
+ 10 pass
+ 0 fail
+Ran 10 tests across 1 file. [1.40s]
+Exit-Code: 0

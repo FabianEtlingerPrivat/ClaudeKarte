@@ -46,6 +46,7 @@ struct ScreenshotRunner {
             report.append("\(menuName): FEHLER beim Abbild des Menüleisten-Knopfs")
         }
         report += await hawaraShots(number: states.count + 2)
+        report.append(appIconSheet(to: directory.appendingPathComponent(String(format: "%02d-app-icons.png", states.count + 3))))
         if let icons = controller.statusMenu?.items.first(where: { $0.title == "App-Icon" })?.submenu {
             report.append("Menü „App-Icon“: " + icons.items.filter { !$0.isSeparatorItem }.map {
                 ($0.state == .on ? "✓ " : "") + $0.title + ($0.image != nil ? " [Bild \(Int($0.image!.size.width)) pt]" : "")
@@ -154,6 +155,38 @@ struct ScreenshotRunner {
             write(sheet, to: directory.appendingPathComponent(String(format: "%02d-hawara-zustaende.png", number)))
         }
         return report
+    }
+
+    /// Die vier App-Icons aus dem Bundle wie in `design/hawara/AppIcons.dc.html`: groß (220 pt Fläche),
+    /// im Dock (64 pt) und im Finder (32 pt). Die Fläche ist 824/1024 des ganzen Icons.
+    private func appIconSheet(to url: URL) -> String {
+        let width: CGFloat = 1320, height: CGFloat = 300, scale: CGFloat = 2
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * scale), pixelsHigh: Int(height * scale),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return "App-Icons: FEHLER" }
+        rep.size = CGSize(width: width, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        NSColor(srgbRed: 0xFA / 255, green: 0xF9 / 255, blue: 0xF5 / 255, alpha: 1).setFill()
+        CGRect(x: 0, y: 0, width: width, height: height).fill()
+        let title: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 18, weight: .semibold),
+                                                    .foregroundColor: NSColor(srgbRed: 0x14 / 255, green: 0x14 / 255, blue: 0x13 / 255, alpha: 1)]
+        var found: [String] = []
+        for (i, (key, label)) in AppController.appIcons.enumerated() {
+            guard let file = Bundle.main.url(forResource: "AppIcon-\(key)", withExtension: "icns"), let image = NSImage(contentsOf: file) else { continue }
+            found.append("\(key) (\(image.representations.map { "\($0.pixelsWide)" }.joined(separator: "/")) px)")
+            let x0 = 40 + CGFloat(i) * 320
+            for (box, x, y): (CGFloat, CGFloat, CGFloat) in [(220, x0, 24), (64, x0 + 240, 180), (32, x0 + 240, 128)] {
+                let full = box * 1024 / 824, inset = (full - box) / 2
+                image.draw(in: CGRect(x: x - inset, y: y - inset, width: full, height: full))
+            }
+            ("\(key) · \(label)" as NSString).draw(at: CGPoint(x: x0, y: 260), withAttributes: title)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        write(rep, to: url)
+        let current = (Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String) ?? "-"
+        return "\(url.deletingPathExtension().lastPathComponent): Icons im Bundle \(found.joined(separator: ", ")); CFBundleIconFile \(current)"
     }
 
     /// Namen wie in `design/hawara/Main.dc.html`.

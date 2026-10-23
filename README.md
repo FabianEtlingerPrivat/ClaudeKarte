@@ -10,11 +10,19 @@ Eine kleine Mac-App, die direkt unter der Notch eine schwarze Karte zeigt, sobal
 | --- | --- | --- | --- |
 | ![Stoppen](docs/screenshots/11-freigabe-stoppen.png) | ![Abbrechen](docs/screenshots/10-frage-abbrechen.png) | ![Blättern](docs/screenshots/12-blaettern.png) | ![Menüleiste](docs/screenshots/13-menueleiste.png) |
 
+| Menüleiste: der Hawara je Zustand, hell und dunkel ([mehr](#menüleiste)) |
+| --- |
+| ![Hawara](docs/screenshots/14-hawara-zustaende.png) |
+
+| App-Icons A–D ([mehr](#app-icon)) |
+| --- |
+| ![App-Icons](docs/screenshots/15-app-icons.png) |
+
 Was die Karte kann:
 
 1. **Befehle freigeben:** *Erlauben*, *Ablehnen* oder *Im Terminal* (dann fragt Claude Code wie gewohnt selbst).
 2. **Fragen beantworten:** Claudes Auswahlfragen (`AskUserQuestion`) per Klick, mit Mehrfachauswahl und eigenem Text.
-3. **Status und „Fertig“-Karte:** Das Menüleisten-Symbol zeigt, ob Claude arbeitet oder wartet. Nach jeder fertigen Antwort erscheint eine Karte mit der Antwort in Kurzform. Die Übersicht aller Sitzungen öffnest du über das Menü *Sitzungen unter der Notch zeigen*.
+3. **Status und „Fertig“-Karte:** Der Hawara in der Menüleiste zeigt, ob Claude arbeitet, wartet oder fertig ist (siehe [Menüleiste](#menüleiste)). Nach jeder fertigen Antwort erscheint eine Karte mit der Antwort in Kurzform. Die Übersicht aller Sitzungen öffnest du über das Menü *Sitzungen unter der Notch zeigen*.
 4. **Antworten schreiben:** In der „Fertig“-Karte eine Antwort tippen; der Mod `karte-send` reicht sie in die laufende Sitzung ein.
 5. **Abbrechen und Stoppen (v2):** Eine Frage lässt sich *abbrechen* wie mit Esc in Claude Code: Die Frage wird abgelehnt, und Claude hält an. Bei Freigaben lehnt *Stoppen* ab und hält Claude ebenfalls an.
 6. **Mehrere Karten (v2):** Mit „‹ 1 von 3 ›“ blätterst du zwischen offenen Karten, jede mit ihrem Projekt. Neben dem Menüleisten-Symbol steht die Zahl offener Karten, orange, solange etwas wartet. Das Menü zeigt je Sitzung Status und offene Karten. Ein Klick holt eine Karte nach vorn.
@@ -33,6 +41,30 @@ Tasten landen **nur** auf der Karte, wenn du sie mit **⌃⌥Leertaste** holst. 
 Wiederholte Tasten (gedrückt gehalten) bestätigen nie. Nach jedem Kartenwechsel und nach dem Wechsel zur nächsten Frage sind Enter, Leertaste, Ziffern und Esc 0,5 s gesperrt, genau wie Klicks. Die Fußzeile der Karte zeigt die Tasten an.
 
 Das Kürzel nutzt Carbon `RegisterEventHotKey` und braucht kein Bedienungshilfen-Recht. macOS meldet der App nur genau dieses Kürzel, keine anderen Tasten. Ändern lässt es sich in der Datei `~/.claudekarte/hotkey`, z. B. `ctrl+cmd+k`. Mit `off` ist es aus. Erlaubt sind Leertaste, Buchstaben und Ziffern mit mindestens ⌃ oder ⌘. Die App liest die Datei beim Start. Das Menü zeigt, ob das Kürzel aktiv ist.
+
+## Menüleiste
+
+In der Menüleiste steht der Claude-Code-Hawara, eine kleine Pixel-Figur (Vorlage: `design/hawara/`). Er ist schwarz oder weiß wie die anderen Symbole der Menüleiste und passt sich hell und dunkel an. Nur wenn eine Frage oder Freigabe wartet, wird er orange und winkt mit einer Karte.
+
+| Zustand | Wann | Was er tut |
+| --- | --- | --- |
+| Ruhe | Keine Sitzung arbeitet, nichts wartet. | Steht still und blinzelt alle 3,6 s. |
+| Arbeitet | Mindestens eine Sitzung arbeitet. | Tippt abwechselnd mit den Armen, trippelt und schaut nach unten. |
+| Frage / Freigabe | Eine Karte ist offen oder eine Sitzung wartet auf dich. | Wird orange (#D97757) und winkt mit einer weißen Karte mit orangem „!“. Daneben steht in Orange die Zahl offener Karten. |
+| Fertig | Nach jedem Stop, etwa 3 s lang. | Hüpft, reißt die Arme hoch, Augen als ^ ^. Danach Ruhe. |
+| Fehler | Der lokale Server läuft nicht (z. B. Port belegt). | Augen als x x, die Arme hängen, keine Bewegung. |
+
+Gilt mehr als ein Zustand, gewinnt der weiter oben in dieser Reihenfolge: Frage > Fehler > Arbeitet > Fertig > Ruhe. Die Figur hat 1,5 pt je Rasterpixel und wird in doppelter Auflösung ohne Kantenglättung gezeichnet. Ein Takt dauert 150 ms. Die App zeichnet nur, wenn sich das Bild ändert, in Ruhe also nur zum Blinzeln. Im Leerlauf braucht sie etwa 0,2 % CPU, während der Animation etwa 1,3 % (Messung: `scripts/cpu.py`, Belege in [ABNAHME-HAWARA.md](ABNAHME-HAWARA.md)). Ist in den Bedienungshilfen *Bewegung reduzieren* an, steht er still.
+
+### App-Icon
+
+Es gibt vier App-Icons (`Resources/AppIcon-A…D.icns`, erzeugt mit `scripts/app-icons.sh` aus `design/hawara/AppIcons.dc.html`): **A** Orange auf Schwarz (Standard), **B** Weiß auf Orange, **C** Mit Karte, **D** Unter der Notch. Gewählt wird beim Bauen:
+
+```bash
+ICON=C scripts/build.sh
+```
+
+Das Menü zeigt unter *App-Icon* alle vier und welches gilt. Umschalten aus der laufenden App geht nicht: `NSWorkspace.setIcon` legt Dateien ins Bundle und bricht damit die Signatur (`codesign --verify` schlägt fehl, geprüft mit `scripts/icon-check.sh`).
 
 ## Kostet das Tokens?
 
@@ -78,6 +110,11 @@ python3 -m unittest discover -s Tests/scripts      # Tests der Installations-Skr
 claude plugin validate mod/karte-send && claude plugin test mod/karte-send
 scripts/screenshots.sh                             # Screenshots aller Demo-Zustände nach docs/screenshots
 scripts/e2e.py                                     # Ende-zu-Ende mit echtem claude -p (kostet Kontingent)
+swift test                                         # dieselben Unit-Tests ohne Xcode-Projekt
+scripts/app-icons.sh                               # App-Icons A–D neu erzeugen (Resources/AppIcon-*.icns)
+scripts/icon-check.sh                              # Icons, ICON=A…D-Builds und Signatur prüfen
+scripts/cpu.py                                     # CPU je Zustand des Hawara (je 60 s)
+scripts/abnahme.sh                                 # alle Belege nach docs/belege/hawara-*.txt
 ```
 
 Der Ende-zu-Ende-Test startet die App mit eigenem Port und eigenem Datenordner (`.work/e2e`), schreibt eine temporäre Settings-Datei und lässt einen Testclient die Karte über die Test-Schnittstelle beantworten. Diese Schnittstelle ist nur mit `--test-api` aktiv. Eigene `~/.claude`-Einstellungen werden dabei nicht geladen (`--setting-sources project`).
@@ -90,6 +127,7 @@ Startargumente der App:
 - `--demo <freigabe|frage|frage-text|gefahr|fertig|warteschlange|sitzungen|lang|breit|frage-abbrechen|freigabe-stoppen|blaettern>`
 - `--screenshots <Ordner>`
 - `--no-hotkey`: kein globales Kürzel (Tests und Screenshots nehmen es dir so nicht weg)
+- `--reduce-motion`: Hawara ohne Animation wie bei *Bewegung reduzieren*, ohne die Systemeinstellung zu ändern
 - `--test-api` (nur für Tests)
 
 ## Installation (erst nach deinem Ok)

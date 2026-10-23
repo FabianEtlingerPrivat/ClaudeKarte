@@ -1,0 +1,23 @@
+# 2026-10-23 18:59:36 · Commit 82d5f3d · scripts/icon-check.sh
+== Inhalt der .icns (iconutil -c iconset)
+AppIcon-A.icns: icon_128x128.png=128 icon_128x128@2x.png=256 icon_16x16.png=16 icon_16x16@2x.png=32 icon_256x256.png=256 icon_256x256@2x.png=512 icon_32x32.png=32 icon_32x32@2x.png=64 icon_512x512.png=512 icon_512x512@2x.png=1024 
+AppIcon-B.icns: icon_128x128.png=128 icon_128x128@2x.png=256 icon_16x16.png=16 icon_16x16@2x.png=32 icon_256x256.png=256 icon_256x256@2x.png=512 icon_32x32.png=32 icon_32x32@2x.png=64 icon_512x512.png=512 icon_512x512@2x.png=1024 
+AppIcon-C.icns: icon_128x128.png=128 icon_128x128@2x.png=256 icon_16x16.png=16 icon_16x16@2x.png=32 icon_256x256.png=256 icon_256x256@2x.png=512 icon_32x32.png=32 icon_32x32@2x.png=64 icon_512x512.png=512 icon_512x512@2x.png=1024 
+AppIcon-D.icns: icon_128x128.png=128 icon_128x128@2x.png=256 icon_16x16.png=16 icon_16x16@2x.png=32 icon_256x256.png=256 icon_256x256@2x.png=512 icon_32x32.png=32 icon_32x32@2x.png=64 icon_512x512.png=512 icon_512x512@2x.png=1024 
+
+== Build je Icon
+ICON=A: CFBundleIconFile=AppIcon-A, Signatur: gültig, Icons im Bundle: AppIcon-A.icns AppIcon-B.icns AppIcon-C.icns AppIcon-D.icns 
+ICON=B: CFBundleIconFile=AppIcon-B, Signatur: gültig, Icons im Bundle: AppIcon-A.icns AppIcon-B.icns AppIcon-C.icns AppIcon-D.icns 
+ICON=C: CFBundleIconFile=AppIcon-C, Signatur: gültig, Icons im Bundle: AppIcon-A.icns AppIcon-B.icns AppIcon-C.icns AppIcon-D.icns 
+ICON=D: CFBundleIconFile=AppIcon-D, Signatur: gültig, Icons im Bundle: AppIcon-A.icns AppIcon-B.icns AppIcon-C.icns AppIcon-D.icns 
+ICON=X: Exit-Code 2 (erwartet 2)
+
+== NSWorkspace.setIcon an einer Kopie
+vorher: Signatur gültig
+NSWorkspace.setIcon: true
+danach im Bundle: Contents Icon · Attribute: com.apple.FinderInfo com.apple.provenance 
+/Users/fabianetlinger/Projekte/claude-karte/.work/icon-check/Kopie.app: resource fork, Finder information, or similar detritus not allowed
+ERGEBNIS: setIcon bricht die Signatur → Wahl über ICON=A…D scripts/build.sh, im Menü nur der Hinweis
+
+build/ClaudeKarte.app wieder mit Icon AppIcon-A
+Exit-Code: 0

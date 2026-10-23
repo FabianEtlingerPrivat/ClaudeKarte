@@ -1,0 +1,20 @@
+# 2026-10-23 18:59:52 · Commit 82d5f3d · scripts/cpu.py (je Zustand 60 s), danach dieselbe Messung mit der installierten App zum Vergleich
+App /Users/fabianetlinger/Projekte/claude-karte/build/ClaudeKarte.app/Contents/MacOS/ClaudeKarte (PID 48818), Port 53297, Messdauer je Zustand 60 s, Bewegung reduzieren: System nicht gesetzt, --reduce-motion aus
+Ruhe (Leerlauf, blinzelt)          CPU   0.35 s in  60.0 s =  0.58 %
+Arbeitet (Takt 300 ms)             CPU   2.04 s in  60.0 s =  3.40 %
+Frage (winkt mit der Karte)        CPU   2.02 s in  60.0 s =  3.37 %
+Ruhe nach Fertig (Karte weg)       CPU   0.34 s in  60.0 s =  0.57 %
+ERGEBNIS: Leerlauf unter 1 % CPU: ja
+App /Users/fabianetlinger/Projekte/claude-karte/build/ClaudeKarte.app/Contents/MacOS/ClaudeKarte (PID 51995), Port 53297, Messdauer je Zustand 60 s, Bewegung reduzieren: System nicht gesetzt, --reduce-motion an
+Arbeitet, ruhiges Bild             CPU   0.03 s in  60.0 s =  0.05 %
+Frage, ruhiges Bild                CPU   0.01 s in  60.0 s =  0.02 %
+ERGEBNIS: Bewegung reduzieren ohne Animation (höchstens halb so viel CPU wie animiert): ja
+Exit-Code: 0
+
+Vergleich: installierte App (/Applications, ohne Hawara)
+App /Applications/ClaudeKarte.app/Contents/MacOS/ClaudeKarte (PID 53544), Port 53296, Messdauer je Zustand 60 s, Bewegung reduzieren: System nicht gesetzt, --reduce-motion aus
+Ruhe (Leerlauf, blinzelt)          CPU   0.06 s in  60.0 s =  0.10 %
+Arbeitet (Takt 300 ms)             CPU   0.43 s in  60.0 s =  0.72 %
+Frage (winkt mit der Karte)        CPU   0.49 s in  60.0 s =  0.82 %
+Ruhe nach Fertig (Karte weg)       CPU   0.09 s in  60.0 s =  0.15 %
+ERGEBNIS: Leerlauf unter 1 % CPU: ja
