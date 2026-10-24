@@ -595,6 +595,13 @@ final class AppController: NSObject {
     private func rebuildMenu() {
         let menu = NSMenu()
         menu.autoenablesItems = false
+        // Beim Öffnen neu füllen: Limits werden nach 30 min grau, Zeiten laufen weiter.
+        menu.delegate = self
+        fillMenu(menu)
+        statusItem?.menu = menu
+    }
+
+    private func fillMenu(_ menu: NSMenu) {
         func info(_ text: String, indent: Int = 0) {
             let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
             item.isEnabled = false
@@ -605,6 +612,7 @@ final class AppController: NSObject {
         info(serverError ?? (server.map { "Server: 127.0.0.1:\($0.boundPort)" + (options.testAPI ? " (Test-API an)" : "") } ?? "Server startet …"))
         info(hotKeyProblem ?? "Tastatur: \(hotKeySpec?.display ?? "⌃⌥␣") holt den Fokus · ↑↓ ↵ esc ← →")
         menu.addItem(.separator())
+        addUsageLines(to: menu)
 
         let model = MenuModel.make(store: store)
         if model.sessions.isEmpty {
@@ -659,7 +667,29 @@ final class AppController: NSObject {
         menu.addItem(appIconMenuItem())
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem?.menu = menu
+    }
+
+    /// Nutzungslimits (v3): zwei Balken oben im Menü, ab 80 % orange, ältere Werte als 30 min grau.
+    /// Die Menüleiste selbst bleibt ruhig.
+    private func addUsageLines(to menu: NSMenu) {
+        guard let usage = store.usage else {
+            let hint = NSMenuItem(title: "Limits: noch keine Werte (Statuszeile: scripts/install.sh --with-statusline)",
+                                  action: nil, keyEquivalent: "")
+            hint.isEnabled = false
+            menu.addItem(hint)
+            menu.addItem(.separator())
+            return
+        }
+        for line in usage.lines(now: Date()) {
+            // Aktiv (ohne Aktion), damit die Farbe nicht vom Ausgrauen überdeckt wird.
+            let item = NSMenuItem(title: line.text, action: nil, keyEquivalent: "")
+            let color: NSColor = line.isStale ? .secondaryLabelColor : (line.isHigh ? .systemOrange : .labelColor)
+            item.attributedTitle = NSAttributedString(string: line.text, attributes: [
+                .foregroundColor: color, .font: NSFont.menuFont(ofSize: 0)])
+            item.toolTip = "Aus der Statuszeile von Claude Code (nur Pro/Max)"
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
     }
 
     static let appIcons: [(String, String)] = [
@@ -1044,5 +1074,13 @@ extension HookInput {
         var copy = self
         change(&copy)
         return copy
+    }
+}
+
+extension AppController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem?.menu else { return }
+        menu.removeAllItems()
+        fillMenu(menu)
     }
 }

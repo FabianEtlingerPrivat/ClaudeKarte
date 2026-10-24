@@ -303,6 +303,8 @@ public final class KarteStore {
     public private(set) var currentShownAt = Date.distantPast
     /// Die letzten Erledigungen (nur im Speicher, für Tests und die Test-Schnittstelle).
     public private(set) var recentResolutions: [(id: UUID, resolution: Resolution)] = []
+    /// Nutzungslimits aus der Statuszeile (v3), nur im Speicher.
+    public private(set) var usage: UsageLimits?
 
     public let config: StoreConfig
     private let now: () -> Date
@@ -457,6 +459,12 @@ public final class KarteStore {
         case .permissionRequest:
             break
         }
+    }
+
+    /// JSON der Statuszeile (`POST /statusline`): nur die Limits werden behalten, alles andere verworfen.
+    public func receiveStatusLine(_ root: JSONValue) {
+        guard let limits = UsageLimits.parse(statusLine: root, now: now()) else { return }
+        usage = limits
     }
 
     // MARK: - Entscheidungen (nur durch Klick bzw. Test-Schnittstelle)

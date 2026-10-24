@@ -239,3 +239,15 @@ Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Cod
 - [ ] Fertig-Karte danach: Zeile „Aufgaben: 5 von 5 erledigt“
 - [ ] Mit der neueren Aufgaben-API (TaskCreate/TaskUpdate bzw. Hooks TaskCreated/TaskCompleted): zählt das Menü richtig? Falls nicht, mit `claude --debug` die Felder von `tool_response` bzw. des Hooks notieren (die App liest `task.id`/`id`/`taskId` und `task_id`/`task_subject`)
 - [ ] Menü → Demo → *Demo mehrere Sitzungen*: Aufgabenzeile „2 von 4 · App anbinden“
+
+### 19. Nutzungslimits (G)
+
+- [ ] `scripts/install.sh --with-statusline` (Vorschau): zusätzlich `"statusLine": {"type": "command", "command": "/usr/bin/env python3 -I …/scripts/statusline.py --port 53210", …}`, kein Token darin. Dann `--apply --with-statusline`
+- [ ] Neue Terminal-Sitzung: Unten steht die Statuszeile „Opus · 5 Std. 63 %“ (Modell und Prozent). Ohne Pro/Max nur das Modell
+- [ ] Menü oben: „5 Std.: ▰▰▰▰▰▰▱▱▱▱ 63 % · neu um 18:40“ und „Woche: … · neu Mo 09:00“. Vergleichen mit `/usage` in Claude Code: gleiche Zahlen? Stimmen die Zeiten?
+- [ ] Ab 80 % ist die Zeile orange; die Menüleiste selbst ändert sich dabei nicht
+- [ ] 30 min keine Sitzung: Zeilen grau mit „Stand 14:02“
+- [ ] App aus: Die Statuszeile erscheint trotzdem sofort (kein Hängen, höchstens 1 s)
+- [ ] **Zu prüfen laut Plan:** Führt die VS-Code-Erweiterung die Statuszeile aus? Wenn nicht, kommen die Werte nur aus Terminal-Sitzungen (notieren)
+- [ ] Hast du schon eine eigene Statuszeile, bricht `--with-statusline` ab und ändert nichts
+- [ ] `scripts/uninstall.sh --apply` entfernt die Statuszeile wieder

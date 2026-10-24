@@ -8,6 +8,7 @@ oder `--yes`) wird geschrieben, und vorher wird immer eine Sicherung angelegt.
     scripts/install.sh                  # Vorschau für ~/.claude/settings.json
     scripts/install.sh --apply          # eintragen (fragt nach)
     scripts/install.sh --apply --with-mod   # zusätzlich den Mod karte-send dauerhaft laden
+    scripts/install.sh --apply --with-statusline   # zusätzlich die Statuszeile (Nutzungslimits im Menü)
     scripts/uninstall.sh                # Vorschau der Entfernung
     scripts/uninstall.sh --apply        # austragen (fragt nach)
     ... --settings <Datei>              # andere Datei (z. B. eine Kopie zum Üben)
@@ -133,7 +134,7 @@ def diff(before, after, path, token):
 
 
 def without_karte(settings, port):
-    return karte_hooks.remove_mod(karte_hooks.remove_karte(settings, port))
+    return karte_hooks.remove_statusline(karte_hooks.remove_mod(karte_hooks.remove_karte(settings, port)))
 
 
 def check_only_karte_changed(before, after, port):
@@ -187,6 +188,9 @@ def run(action, argv=None, stdin=sys.stdin, stdout=sys.stdout):
                         help="install: zusätzlich den Mod karte-send dauerhaft laden (env + pluginConfigs)")
     parser.add_argument("--mod-dir", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                                           "mod", karte_hooks.MOD_NAME))
+    parser.add_argument("--with-statusline", action="store_true",
+                        help="install: zusätzlich die Statuszeile eintragen (schickt Nutzungslimits an die App)")
+    parser.add_argument("--statusline-script", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "statusline.py"))
     args = parser.parse_args(argv)
     if not (1 <= args.port <= 65535):
         raise SystemExit("Ungültiger Port")
@@ -206,8 +210,15 @@ def run(action, argv=None, stdin=sys.stdin, stdout=sys.stdout):
             if not os.path.isfile(os.path.join(args.mod_dir, ".claude-plugin", "plugin.json")):
                 raise SystemExit(f"Mod-Ordner nicht gefunden: {args.mod_dir}")
             after = karte_hooks.add_mod(after, os.path.abspath(args.mod_dir), args.port, token)
+        if args.with_statusline:
+            if not os.path.isfile(args.statusline_script):
+                raise SystemExit(f"Statuszeilen-Skript nicht gefunden: {args.statusline_script}")
+            try:
+                after = karte_hooks.add_statusline(after, os.path.abspath(args.statusline_script), args.port)
+            except karte_hooks.ForeignStatusLine:
+                raise SystemExit("Es gibt schon eine eigene Statuszeile (statusLine). Die ersetzt ClaudeKarte nie. Nichts geändert.")
     else:
-        after = karte_hooks.remove_mod(karte_hooks.remove_karte(before, args.port))
+        after = without_karte(before, args.port)
     check_only_karte_changed(before, after, args.port)
 
     after_text = render(after)

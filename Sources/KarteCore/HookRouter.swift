@@ -7,6 +7,7 @@ import Foundation
 /// - `POST /hook/ask`        – `PreToolUse` für `AskUserQuestion`, wartet auf Auswahl
 /// - `POST /hook/status`     – alle übrigen Ereignisse, sofort leere Antwort
 /// - `GET  /mod/next?session=<id>&wait=<s>` – Nachrichten für den Mod
+/// - `POST /statusline`      – JSON der Statuszeile (v3: Nutzungslimits), sofort leere Antwort
 /// - `GET  /test/state`, `POST /test/act` – nur wenn die Test-Schnittstelle eingeschaltet ist
 public final class HookRouter: HookRequestHandler, @unchecked Sendable {
     private let store: KarteStore
@@ -29,12 +30,17 @@ public final class HookRouter: HookRequestHandler, @unchecked Sendable {
             handleHook(request, sink: sink)
         case ("GET", "/mod/next"):
             handleModPoll(request, sink: sink)
+        case ("POST", "/statusline"):
+            // Fail-open: die Statuszeile wartet nie auf die App; kaputte Daten werden still verworfen.
+            sink.send(.ok)
+            guard let root = try? JSONDecoder().decode(JSONValue.self, from: request.body), case .object = root else { return }
+            onMain { $0.receiveStatusLine(root) }
         case ("GET", "/test/state") where testAPIEnabled:
             onMain { store in sink.send(.json(TestAPI.state(store))) }
         case ("POST", "/test/act") where testAPIEnabled:
             let interaction = self.interaction
             onMain { store in sink.send(TestAPI.act(store, body: request.body, interaction: interaction)) }
-        case (_, "/hook/permission"), (_, "/hook/ask"), (_, "/hook/status"), (_, "/mod/next"):
+        case (_, "/hook/permission"), (_, "/hook/ask"), (_, "/hook/status"), (_, "/mod/next"), (_, "/statusline"):
             sink.send(HTTPResponse(status: 405))
         default:
             sink.send(.notFound)
@@ -148,6 +154,10 @@ enum TestAPI {
                                          "selected": store.current.map { .string($0.id.uuidString) } ?? .null]
         if let f = store.finished {
             root["finished"] = .object(["session_id": .string(f.sessionID), "summary": .string(f.summary)])
+        }
+        if let u = store.usage {
+            root["usage"] = .object(["five_hour": u.fiveHour.map { .number($0.percent) } ?? .null,
+                                     "seven_day": u.sevenDay.map { .number($0.percent) } ?? .null])
         }
         return HookReply.encode(root)
     }

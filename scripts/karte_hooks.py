@@ -7,6 +7,7 @@ Installations-Skript benutzt. ClaudeKarte-Einträge erkennt man an der URL
 
 import copy
 import re
+import shlex
 
 DEFAULT_PORT = 53210
 
@@ -118,6 +119,42 @@ def add_mod(settings, mod_dir, port, token):
     dirs.append(mod_dir)
     env[PLUGIN_DIRS_VAR] = ":".join(dirs)
     result.setdefault("pluginConfigs", {})[MOD_NAME] = {"options": {"port": int(port), "token": token}}
+    return result
+
+
+# --- Statuszeile (v3) ---------------------------------------------------------
+
+STATUSLINE_RE = re.compile(r"^/usr/bin/env python3 -I (?:'[^']*/scripts/statusline\.py'|[^\s']*/scripts/statusline\.py) --port \d{1,5}$")
+
+
+def statusline_entry(script_path, port):
+    return {"type": "command", "command": f"/usr/bin/env python3 -I {shlex.quote(script_path)} --port {int(port)}", "padding": 0}
+
+
+def is_karte_statusline(entry):
+    """True nur für die Statuszeile, die ClaudeKarte selbst einträgt."""
+    return (isinstance(entry, dict) and entry.get("type") == "command" and isinstance(entry.get("command"), str)
+            and bool(STATUSLINE_RE.match(entry["command"])))
+
+
+class ForeignStatusLine(ValueError):
+    """Es gibt schon eine eigene Statuszeile; die wird nie ersetzt."""
+
+
+def add_statusline(settings, script_path, port):
+    result = copy.deepcopy(settings)
+    current = result.get("statusLine")
+    if current is not None and not is_karte_statusline(current):
+        raise ForeignStatusLine("statusLine ist schon belegt")
+    result["statusLine"] = statusline_entry(script_path, port)
+    return result
+
+
+def remove_statusline(settings):
+    """Entfernt nur die eigene Statuszeile; eine fremde bleibt."""
+    result = copy.deepcopy(settings)
+    if is_karte_statusline(result.get("statusLine")):
+        del result["statusLine"]
     return result
 
 
