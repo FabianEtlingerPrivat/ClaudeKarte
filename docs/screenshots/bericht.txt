@@ -12,6 +12,9 @@ Panel-Rahmen: (481.0, 236.0, 508.0, 720.0)
 10-frage-abbrechen: Karte (Pixel) (56.0, 0.0, 905.0, 743.0), Bild 1016x1440
 11-freigabe-stoppen: Karte (Pixel) (56.0, 0.0, 905.0, 509.0), Bild 1016x1440
 12-blaettern: Karte (Pixel) (56.0, 0.0, 903.0, 519.0), Bild 1016x1440
+20-bildschirm: Karte (Pixel) (56.0, 0.0, 903.0, 287.0), Bild 1016x1440
+21-immer-erlauben: Karte (Pixel) (56.0, 0.0, 903.0, 621.0), Bild 1016x1440
+22-plan: Karte (Pixel) (56.0, 0.0, 903.0, 1083.0), Bild 1016x1580
 13-menueleiste: Knopf (61.0, 22.0), Bild (45.0, 17.5), Schablone false, Hinweis "ClaudeKarte: 3 offen"
 Hawara ruhe (Takt 0): Bild (25.0, 17.5) pt, Bitmap 50x35 px, Schablone true, Alphawerte {0,255}, Hinweis "ClaudeKarte: 3 offen"
 Hawara arbeitet (Takt 0): Bild (25.0, 17.5) pt, Bitmap 50x35 px, Schablone true, Alphawerte {0,255}, Hinweis "ClaudeKarte: 3 offen"
@@ -29,8 +32,8 @@ Menü (MenuModel): 3 offen, Zahl 3, wartet true
       Datei schreiben: /Users/fabianetlinger/Projekte/website/inde …
   notizen-sync – wartet auf dich · 1 offen
     ✓ Befehl ausführen: python3 sync.py --dry-run
-  claude-karte – wartet auf dich · 1 offen
+  claude-karte · v3 – wartet auf dich · 1 offen
       Frage: Welche Akzentfarbe soll die Karte bekommen?
-Fokus-Probe: vorn vorher com.apple.FaceTime; mit Fokus: Panel Key-Window true, App aktiv true, vorn com.apple.FaceTime; nach Abgabe: Panel Key-Window false, App aktiv false (nach 0,5 s false), Key-Window der App keins, vorn com.apple.FaceTime
+Fokus-Probe: vorn vorher com.microsoft.VSCode; mit Fokus: Panel Key-Window true, App aktiv true, vorn com.microsoft.VSCode; nach Abgabe: Panel Key-Window false, App aktiv false (nach 0,5 s false), Key-Window der App keins, vorn com.microsoft.VSCode
 Kürzel-Probe: RegisterEventHotKey(⌃⌥␣) = 0 (0 = noErr), aktiv true
 99-eingeklappt: Karte (Pixel) (342.0, 0.0, 333.0, 55.0)

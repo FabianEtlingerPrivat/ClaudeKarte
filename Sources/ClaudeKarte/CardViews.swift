@@ -1306,7 +1306,7 @@ struct ShotView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "camera.viewfinder")
+                Image(systemName: "camera")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.8))
                 Text("Bildschirm an Claude")
