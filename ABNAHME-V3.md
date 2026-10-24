@@ -30,9 +30,9 @@ Stand: 2026-10-24, Branch `v3` (elf Commits über `main`: je einer für die Schr
 | --- | --- | --- | --- |
 | 1 | KarteCore-Tests (Linux, Swift 6.0.3) | **261 von 261 grün**, darunter alle 103 neuen v3-Tests | [docs/belege/v3-01-linux-tests.txt](docs/belege/v3-01-linux-tests.txt) |
 | 2 | Python-Tests der Skripte | **44 von 44 grün** (31 alte + 13 neue) | [docs/belege/v3-02-python-tests.txt](docs/belege/v3-02-python-tests.txt) |
-| 3 | `xcodebuild`, `swift test` auf dem Mac | **offen** (kein Mac) | – |
+| 3 | `xcodebuild`, `swift test` auf dem Mac | **grün** (2026-10-24, Mac): Build ohne Fehler, **310 von 310** Swift-Tests in 42 Suiten, 44 von 44 Python-Tests | – |
 | 4 | Ende-zu-Ende `scripts/e2e.py` | **offen** (nicht ausgeführt; neue Fälle `always`, `plan`) | – |
-| 5 | Screenshots der v3-Zustände | **offen** (`scripts/screenshots.sh` auf dem Mac legt `20-bildschirm`, `21-immer-erlauben`, `22-plan` an) | – |
+| 5 | Screenshots der v3-Zustände | **erledigt** (Mac): `20-bildschirm`, `21-immer-erlauben`, `22-plan` angesehen; Symbol der Bildschirm-Karte fehlte (`camera.viewfinder` wurde nicht gezeichnet) → `camera` | [docs/screenshots/](docs/screenshots/) |
 | 6 | Sicherheits-Review | Eigen-Review, 3 Befunde behoben, 3 offene Punkte; **kein unabhängiger Review** | [docs/belege/v3-06-sicherheitsreview.md](docs/belege/v3-06-sicherheitsreview.md) |
 | 7 | README.md, HANDTEST.md | aktualisiert | [README.md](README.md), [HANDTEST.md](HANDTEST.md) |
 
@@ -87,3 +87,10 @@ Vor v3 liefen in diesem Abbild 158 Tests grün, danach 261. Unterschiede zwische
 ## Push
 
 Der Branch `v3` liegt auf GitHub: `FabianEtlinger/claude-karte`, Branch `v3` (abgezweigt von `main` bei `c2826ed`). Einen Pull Request gibt es noch nicht.
+
+## Installation (2026-10-24, nach Ok)
+
+- `v3` per Fast-Forward nach `main`, beide Branches gepusht.
+- `build/ClaudeKarte.app` nach `/Applications` (Signatur geprüft), alte v2 als Sicherung im Scratchpad der Sitzung.
+- `scripts/install.sh --apply --with-statusline`: neue Hooks `TaskCreated`, `TaskCompleted` und die Statuszeile; Sicherung `~/.claude/settings.json.claudekarte-backup-20261024-225450`. Statuszeile mit Beispiel-JSON geprüft: `Claude · 5 Std. 12 %`.
+- Offen: Handtests 13–22, `scripts/e2e.py` (kostet Kontingent).
