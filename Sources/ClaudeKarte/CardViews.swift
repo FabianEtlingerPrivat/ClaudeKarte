@@ -602,7 +602,7 @@ struct QuestionView: View {
                 }
             }
             CustomAnswerField(item: item, card: card, interaction: interaction, index: index,
-                              marked: keys.focused && state.cursor == q.options.count) {
+                              marked: keys.focused && state.cursor == q.options.count, autoFocus: keys.focused) {
                 run(interaction[item.id].submitCustom(card: card, now: Date()))
             }
             if q.multiSelect {
@@ -697,6 +697,8 @@ struct CustomAnswerField: View {
     let interaction: CardInteraction
     let index: Int
     var marked = false
+    /// Die Karte hat den Fokus über das Kürzel: dann nimmt das Feld ihn beim Öffnen gleich.
+    var autoFocus = false
     let submit: () -> Void
     @FocusState private var focused: Bool
 
@@ -723,7 +725,9 @@ struct CustomAnswerField: View {
             .padding(.leading, 11).padding(.trailing, 6).padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.1)))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-            .onAppear { focused = true }
+            // Nach einem Mausklick nie von selbst: sonst würde das Panel unbemerkt Key-Window,
+            // und Tippen in der App vorn käme nicht mehr an (v3, Fehler A).
+            .onAppear { if FocusPolicy.autoFocusTextField(keyboardFocus: autoFocus) { focused = true } }
         } else {
             Button {
                 interaction[item.id].openCustom(card: card)

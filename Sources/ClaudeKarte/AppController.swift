@@ -12,6 +12,8 @@ struct LaunchOptions {
     var noHotKey = false
     /// Wie „Bewegung reduzieren" in den Bedienungshilfen (zum Prüfen, ohne die Systemeinstellung zu ändern).
     var reduceMotion = false
+    /// Fokus-Ereignisse mit Key-Window und App vorn nach stderr schreiben (Handtest „Tippen in anderen Apps").
+    var debugFocus = false
 
     static func parse(_ args: [String], environment: [String: String]) -> LaunchOptions {
         var o = LaunchOptions()
@@ -28,6 +30,8 @@ struct LaunchOptions {
                 o.noHotKey = true
             case "--reduce-motion":
                 o.reduceMotion = true
+            case "--debug-focus":
+                o.debugFocus = true
             case "--screenshots" where i + 1 < args.count:
                 o.screenshotsDir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
                 i += 1
@@ -64,6 +68,11 @@ final class AppController: NSObject {
     private(set) var hotKeySpec: HotKeySpec?
     private var hotKeyProblem: String?
     private var keyMonitor: Any?
+    /// Wann die Karte den Tastatur-Fokus abgibt (v3: Tippen soll in anderen Apps ankommen).
+    private var focus = FocusPolicy()
+    /// Klicks in anderen Apps (nur solange die Karte den Fokus hat).
+    private var mouseMonitor: Any?
+    private var focusTimer: Timer?
     private var hawaraTimer: Timer?
     private var hawaraState: HawaraSprite.State?
     /// Beginn des aktuellen Zustands (Takt 0).
@@ -208,12 +217,26 @@ final class AppController: NSObject {
             let swallow = MainActor.assumeIsolated { self?.swallowsKey(e) ?? false }
             return swallow ? nil : event
         }
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // Ohne Kürzel kann das Panel nur durch einen Klick in ein Textfeld Key-Window werden.
+                self.focusEvent(.becameKey(self.presentation.keyboardFocus ? .hotKey : .textField))
+            }
+        }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 // Das Loslassen von Enter käme jetzt bei einer anderen App an: Halten zählt nicht mehr.
                 self?.interaction.cancelHold()
                 self?.presentation.keyboardFocus = false
+                self?.focusEvent(.resignedKey)
             }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let isSelf = app?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            MainActor.assumeIsolated { self?.focusEvent(.appActivated(isSelf: isSelf)) }
         }
         if options.screenshotsDir != nil { presentation.hotKeyDisplay = HotKeySpec.standard.display }
         guard !options.noHotKey else {
@@ -238,17 +261,31 @@ final class AppController: NSObject {
     }
 
     private func hotKeyPressed() {
-        if presentation.keyboardFocus {
-            releaseFocus()
-        } else if store.current != nil {
-            takeFocus()
-        } else {
-            NSSound.beep()
+        focusEvent(.hotKey(hasCard: store.current != nil))
+    }
+
+    /// Holt den Fokus wie das Kürzel (auch für den Screenshot-Lauf).
+    func takeFocus() {
+        guard !focus.isKeyboardFocus else { return }
+        focusEvent(.hotKey(hasCard: store.current != nil))
+    }
+
+    /// Meldet ein Ereignis an die Fokus-Regel (`FocusPolicy`) und führt ihr Ergebnis aus.
+    private func focusEvent(_ event: FocusPolicy.Event) {
+        let action = focus.handle(event, now: Date())
+        if event != .cardKey { debugFocus("\(event) → \(action)") }
+        switch action {
+        case .none: break
+        case .take: makePanelKey()
+        case .release: releaseFocus()
+        case .beep: NSSound.beep()
         }
+        // Bei Tasten nicht jedes Mal neu planen: der Zeitgeber prüft beim Feuern selbst, ob die Frist verlängert wurde.
+        if event != .cardKey { syncFocusWatchers() }
     }
 
     /// Macht das nicht aktivierende Panel zum Key-Window: Tasten gehen an die Karte, die App vorn bleibt vorn.
-    func takeFocus() {
+    private func makePanelKey() {
         guard let item = store.current else { return }
         interaction.appear(item.id)
         presentation.keyboardFocus = true
@@ -257,22 +294,68 @@ final class AppController: NSObject {
 
     /// Gibt den Fokus ab; die Tastatur gehört danach wieder der App, die vorn ist.
     func releaseFocus() {
+        _ = focus.handle(.resignedKey, now: Date())
+        syncFocusWatchers()
         interaction.cancelHold()
         presentation.keyboardFocus = false
         guard panel.isKeyWindow else { return }
         // Ein Fenster, das nicht mehr auf dem Bildschirm ist, kann nicht Key-Window bleiben.
         panel.orderOut(nil)
         panel.orderFrontRegardless()
+        // Ohne App-Wechsel gibt macOS das Key-Window nicht von selbst zurück: die App vorn gezielt
+        // wieder aktivieren, damit ihr Fenster wirklich Key-Window wird.
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            front.activate(options: [])
+        }
+        debugFocus("abgegeben")
     }
 
-    /// Nach einer Entscheidung: Fokus behalten, solange noch Karten offen sind.
+    /// Nach einer Entscheidung: Fokus über das Kürzel behalten, solange noch Karten offen sind.
     private func keepOrReleaseFocus() {
-        if store.queue.isEmpty { releaseFocus() }
+        focusEvent(.cardsChanged(openCards: store.queue.count, displayChanged: false))
+    }
+
+    /// Globaler Maus-Monitor und Zeitgeber laufen nur, solange die Karte den Fokus hat.
+    private func syncFocusWatchers() {
+        focusTimer?.invalidate()
+        focusTimer = nil
+        guard focus.hasFocus else {
+            if let monitor = mouseMonitor {
+                NSEvent.removeMonitor(monitor)
+                mouseMonitor = nil
+            }
+            return
+        }
+        if mouseMonitor == nil {
+            // Meldet nur Klicks in anderen Apps; braucht für Mausereignisse kein Bedienungshilfen-Recht.
+            mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+                MainActor.assumeIsolated { self?.focusEvent(.mouseDownOutside) }
+            }
+        }
+        if let next = focus.nextCheck {
+            let timer = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.focusEvent(.tick) }
+            }
+            timer.tolerance = 0.5
+            RunLoop.main.add(timer, forMode: .common)
+            focusTimer = timer
+        }
+    }
+
+    /// Mit `--debug-focus`: wo die Tasten gerade landen würden (Handtest „Tippen in anderen Apps").
+    private func debugFocus(_ text: @autoclosure () -> String) {
+        guard options.debugFocus else { return }
+        let key = NSApp.keyWindow.map { $0 === panel ? "Karte" : "\(type(of: $0))" } ?? "keins"
+        let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+        FileHandle.standardError.write(Data("[Fokus] \(text()) | NSApp.keyWindow=\(key) panel.isKeyWindow=\(panel.isKeyWindow) vorn=\(front)\n".utf8))
     }
 
     /// Tastatur-Ereignisse des Panels. `true` = verschluckt, `false` = normal weitergeben.
     private func swallowsKey(_ event: NSEvent) -> Bool {
         guard event.window === panel else { return false }
+        // Jede Taste auf der Karte (auch im Textfeld) verlängert die 20-s-Frist.
+        if event.type == .keyDown { focusEvent(.cardKey) }
         guard presentation.keyboardFocus else {
             // Fokus nur durch einen Klick ins Textfeld: Tasten gehören allein dem Textfeld.
             if panel.firstResponder is NSTextView { return false }
@@ -373,6 +456,7 @@ final class AppController: NSObject {
             if let id = display?.pendingID { interaction.appear(id) }
             panel.ignoresMouseEvents = display == nil
             // Fokus aus einem Klick ins Textfeld gilt nie für die nächste Karte.
+            focusEvent(.cardsChanged(openCards: store.queue.count, displayChanged: true))
             if !presentation.keyboardFocus, panel.isKeyWindow { releaseFocus() }
             if display != nil { panel.orderFrontRegardless() }
             scheduleFinishedTimeout(display)

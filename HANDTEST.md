@@ -149,3 +149,31 @@ Automatisch geprüft sind Bilder, Zustandswahl, Signatur und CPU (siehe [ABNAHME
 - [ ] *Demo Fertig*: Der Hawara hüpft etwa 3 s und steht dann wieder still
 - [ ] Systemeinstellungen → Bedienungshilfen → Anzeige → *Bewegung reduzieren* an: Der Hawara steht in jedem Zustand still, wechselt aber weiter den Zustand
 - [ ] Menü → *App-Icon*: Haken bei A, die vier Icons sind zu sehen. Finder (`/Applications`) und Aktivitätsanzeige zeigen Icon A
+
+## v3: Fokus, Bildschirm an Claude, Plan-Karte, Immer erlauben, Zurückspringen, Menü
+
+> **Stand 24.10.2026:** v3 ist auf dem Branch `v3` umgesetzt, aber **nicht gebaut und nicht installiert**: Die Sitzung lief auf Linux ohne Xcode. Die Logik in KarteCore ist mit Swift-Testing-Tests abgedeckt (unter Linux mit Swift 6.0.3 gelaufen, siehe [ABNAHME-V3.md](ABNAHME-V3.md)). Alles mit AppKit, SwiftUI und ScreenCaptureKit ist ungeprüft. Darum zuerst: `scripts/build.sh`, Fehler beheben, `swift test`, dann diese Liste.
+
+### 13. Fokus-Fehler: Tippen in anderen Apps (A)
+
+**Vorbereitung:** Die installierte App beenden (Menü → *Beenden*), dann den neuen Build mit Fokus-Protokoll aus einem eigenen Terminal-Fenster starten:
+
+```bash
+build/ClaudeKarte.app/Contents/MacOS/ClaudeKarte --debug-focus 2>&1 | tee .work/fokus.log
+```
+
+Jede Zeile `[Fokus] …` nennt das Ereignis, die Entscheidung der `FocusPolicy` und wo die Tasten landen würden (`NSApp.keyWindow`, `panel.isKeyWindow`, App vorn). Getippt wird in einem **anderen** Fenster (zweites Terminal-Fenster bzw. VS Code).
+
+**Erst nachstellen (alter Stand):** Dieselben vier Fälle einmal mit der installierten Hawara-Version (ohne `--debug-focus`) durchspielen und notieren, wo das Tippen landet. Erwartet laut Vermutung: b, c und d schlucken die Tasten, a nicht.
+
+Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Code** vorn:
+
+- [ ] a) Menü → Demo → *Demo Freigabe*. Nichts auf der Karte anklicken, im Terminal bzw. in VS Code tippen: Alles landet dort. Log: kein `becameKey`
+- [ ] b) *Demo Frage*, auf *Eigene Antwort …* klicken: Das Feld öffnet sich **ohne** blinkenden Cursor. Ins Feld klicken, etwas tippen, dann zurück ins Terminal klicken und tippen: Die erste Taste landet im Terminal. Log: `becameKey(textField)`, dann `mouseDownOutside → release`, danach `panel.isKeyWindow=false`
+- [ ] c) *Demo Warteschlange* (3 offen), ⌃⌥Leertaste, eine Karte mit Enter beantworten (Leuchtrand bleibt), dann ins Terminal klicken und tippen: landet im Terminal, Leuchtrand weg. Log: `mouseDownOutside → release`
+- [ ] d) *Demo Fertig*, ins Feld „Antwort an Claude …“ klicken, tippen, dann ins Terminal klicken: Tippen landet im Terminal
+- [ ] Wie b), aber statt zu klicken mit ⌘⇥ in eine andere App wechseln: Log `appActivated(isSelf: false) → release`, Tippen landet dort
+- [ ] ⌃⌥Leertaste und dann 20 s nichts tippen: Der Leuchtrand verschwindet von selbst (Log `tick → release`), Tippen geht wieder in die App vorn
+- [ ] Mit Fokus Enter auf *Halten zum Erlauben* halten und dabei in eine andere App klicken: Es wird **nicht** erlaubt (wie in 11.)
+- [ ] Nach jedem Abgeben steht dieselbe App vorn wie vorher (Menüleiste zeigt sie), kein Fenster springt nach vorn
+- [ ] Falls in einem Fall die Tasten trotzdem hängen bleiben: Log-Zeilen hier einfügen. Möglicher nächster Schritt wäre, statt `activate(options: [])` die App kurz über `NSApp.hide` / `unhideWithoutActivation` freizugeben
