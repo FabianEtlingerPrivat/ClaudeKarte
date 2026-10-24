@@ -28,17 +28,32 @@ Was die Karte kann:
 6. **Mehrere Karten (v2):** Mit „‹ 1 von 3 ›“ blätterst du zwischen offenen Karten, jede mit ihrem Projekt. Neben dem Menüleisten-Symbol steht die Zahl offener Karten, orange, solange etwas wartet. Das Menü zeigt je Sitzung Status und offene Karten. Ein Klick holt eine Karte nach vorn.
 7. **Tastatur wie in Claude Code (v2):** ⌃⌥Leertaste holt den Fokus auf die Karte (siehe unten).
 
+Neu in v3 (Branch `v3`, auf dem Mac noch zu bauen und zu prüfen, siehe [ABNAHME-V3.md](ABNAHME-V3.md)):
+
+8. **Tippen bleibt in deiner App:** Die Karte gibt den Tastatur-Fokus sofort ab, sobald du woanders klickst, eine andere App aktiv wird oder 20 s keine Taste auf der Karte ankam (siehe [Tastatur](#tastatur)).
+9. **Bildschirm an Claude:** Menü → *Bildschirm an Claude schicken* fotografiert den Bildschirm mit der Notch (ohne die Karte) und schickt den Pfad über den Mod in die zuletzt aktive Sitzung; Claude öffnet das Bild mit dem Read-Werkzeug. Ohne Mod kommen Bild und Pfad in die Zwischenablage.
+10. **Plan-Karte:** `ExitPlanMode` erscheint als „Plan von Claude“ mit formatiertem Markdown. *Umsetzen* erlaubt, *Überarbeiten …* schickt dein Feedback zurück, und Claude bleibt im Plan-Modus.
+11. **Immer erlauben (Projekt):** Schlägt Claude Code selbst eine Regel für `.claude/settings.local.json` vor, zeigt die Karte sie wörtlich (z. B. `Bash(git status:*)`) und übernimmt sie per 1,2 s Halten.
+12. **Zurückspringen:** Klick auf den Projektnamen (Karte) oder die Sitzung (Menü) holt den richtigen Terminal-Tab bzw. das VS-Code-Fenster nach vorn.
+13. **Mehr im Menü:** was das Werkzeug gerade tut („liest CLAUDE.md“), Git-Branch, Aufgabenliste als Balken, Nutzungslimits (5 Std. und Woche, über die Statuszeile), „Heute“ und „Letzte 30 Tage“ (Tokens und geschätzte Kosten).
+14. **Nicht stören:** 1 Stunde, bis morgen 7:00, automatisch während einer Präsentation im Vollbild. Karten klappen dann nicht auf, der Hawara zeigt sie trotzdem. Ist das Fenster der Sitzung schon vorn, kommt keine Fertig-Karte.
+15. **Erinnerung ohne Ton:** Wartet eine Karte 2 min, leuchtet ihr Rand kurz orange, und der Hawara winkt doppelt so schnell.
+
 ## Tastatur
 
-Tasten landen **nur** auf der Karte, wenn du sie mit **⌃⌥Leertaste** holst. Dann bekommt die Karte einen blauen Leuchtrand. Die App, mit der du gerade arbeitest, bleibt vorn. Ohne das Kürzel bleibt dein Tippen im Terminal, ein Klick auf einen Knopf der Karte holt keinen Tastatur-Fokus. Sobald keine Karte mehr offen ist, gibt die Karte den Fokus ab, und die Tastatur gehört wieder dem Terminal. Sind noch Karten offen, bleibt der Fokus. Nochmals ⌃⌥Leertaste gibt ihn sofort ab.
+Tasten landen **nur** auf der Karte, wenn du sie mit **⌃⌥Leertaste** holst (oder in ein Textfeld der Karte klickst). Dann bekommt die Karte einen blauen Leuchtrand. Die App, mit der du gerade arbeitest, bleibt vorn. Ohne das Kürzel bleibt dein Tippen im Terminal, ein Klick auf einen Knopf der Karte holt keinen Tastatur-Fokus. Sobald keine Karte mehr offen ist, gibt die Karte den Fokus ab, und die Tastatur gehört wieder dem Terminal. Sind noch Karten offen, bleibt der Fokus. Nochmals ⌃⌥Leertaste gibt ihn sofort ab.
 
 | Karte | Tasten |
 | --- | --- |
 | Freigabe | ↑↓ wählt *Erlauben / Ablehnen / Stoppen / Im Terminal* (ohne Umlauf), Enter bestätigt. Vorauswahl ist **Ablehnen**. Bei gefährlichen, langen oder gekürzten Befehlen erlaubt erst das **Loslassen von Enter nach mindestens 1,2 s Halten** (der Balken füllt sich, dann loslassen). Esc = Stoppen. |
 | Frage | ↑↓ wählt die Zeile, **1–4** wählt direkt (Einfachauswahl sendet sofort, Mehrfachauswahl schaltet um), Leertaste schaltet bei Mehrfachauswahl um, Enter sendet. Die letzte Zeile „Eigene Antwort …“ öffnet mit Enter das Textfeld: Enter sendet, Esc verlässt das Feld. Esc = Abbrechen. |
+| Immer erlauben (v3) | Bietet die Karte *Immer erlauben (Projekt)* an, steht die Zeile zwischen *Erlauben* und *Ablehnen*. Sie erlaubt **immer nur per Halten** (1,2 s), auch bei harmlosen Befehlen, weil die Regel dauerhaft gilt. ↓ läuft nie dorthin um. |
+| Plan (v3) | ↑↓ wählt *Umsetzen / Überarbeiten / Stoppen / Im Terminal*, Vorauswahl ist **Überarbeiten**. Enter darauf öffnet das Feld „Was soll Claude ändern?“ (Enter schickt, Esc verlässt das Feld). *Umsetzen* per Tastatur nur mit 1,2 s Halten. Esc = Stoppen. |
 | alle | ← → blättert zwischen offenen Karten. |
 
 Wiederholte Tasten (gedrückt gehalten) bestätigen nie. Nach jedem Kartenwechsel und nach dem Wechsel zur nächsten Frage sind Enter, Leertaste, Ziffern und Esc 0,5 s gesperrt, genau wie Klicks. Die Fußzeile der Karte zeigt die Tasten an.
+
+**Fokus abgeben (v3):** Die Karte gibt den Fokus sofort ab, wenn du irgendwo außerhalb klickst (globaler Maus-Monitor, nur solange die Karte den Fokus hat, ohne Bedienungshilfen-Recht), wenn eine andere App aktiv wird oder wenn 20 s keine Taste auf der Karte ankam. Danach aktiviert sie die App vorn gezielt wieder, damit deren Fenster wirklich die Tasten bekommt. Ein Textfeld der Karte nimmt den Fokus beim Öffnen nur, wenn die Karte ihn schon über das Kürzel hat. Die Regel steht als `FocusPolicy` in KarteCore; mit `--debug-focus` schreibt die App jedes Fokus-Ereignis nach stderr.
 
 Das Kürzel nutzt Carbon `RegisterEventHotKey` und braucht kein Bedienungshilfen-Recht. macOS meldet der App nur genau dieses Kürzel, keine anderen Tasten. Ändern lässt es sich in der Datei `~/.claudekarte/hotkey`, z. B. `ctrl+cmd+k`. Mit `off` ist es aus. Erlaubt sind Leertaste, Buchstaben und Ziffern mit mindestens ⌃ oder ⌘. Die App liest die Datei beim Start. Das Menü zeigt, ob das Kürzel aktiv ist.
 
@@ -85,8 +100,15 @@ Mod karte-send ──GET /mod/next?session=<id>──▶ App ──▶ $.prompt.
 | --- | --- | --- |
 | `/hook/permission` | `PermissionRequest` (Timeout 590 s) | wartet auf den Klick, dann `decision.behavior` = `allow` oder `deny`; *Stoppen*: `deny` mit `"interrupt": true` |
 | `/hook/ask` | `PreToolUse` mit Matcher `AskUserQuestion` (590 s) | wartet auf die Auswahl, dann `permissionDecision: "allow"` mit `updatedInput` (`questions` unverändert plus `answers`); *Abbrechen*: `"continue": false` mit `permissionDecision: "deny"` |
-| `/hook/status` | `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SessionStart`, `SessionEnd`, `UserPromptSubmit` (5 s) | sofort leere 2xx-Antwort |
+| `/hook/status` | `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SessionStart`, `SessionEnd`, `UserPromptSubmit`, seit v3 `TaskCreated`, `TaskCompleted` (5 s) | sofort leere 2xx-Antwort |
 | `/mod/next` | Mod `karte-send` (Anmeldung per HMAC, ohne Token) | signierte Nachricht `{"text": …, "sig": …}` oder nach höchstens 25 s `204` |
+| `/statusline` (v3) | `scripts/statusline.py` (Statuszeile, schickt nur `rate_limits`) | sofort leere 2xx-Antwort |
+
+Neue Antworten in v3: *Immer erlauben* ist `allow` mit `updatedPermissions` = die von Claude Code vorgeschlagene Regel, unverändert; *Überarbeiten* bei der Plan-Karte ist `deny` mit deinem Feedback als `message` (ohne `interrupt`, Claude bleibt im Plan-Modus):
+
+```json
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedPermissions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git status:*"}],"behavior":"allow","destination":"localSettings"}]}}}
+```
 
 Die beiden neuen Antworten (laut [Hook-Doku](https://code.claude.com/docs/en/hooks): `continue: false` beendet die Verarbeitung auch bei PreToolUse; `interrupt` gilt nur für `deny` und hält Claude an):
 
@@ -95,7 +117,7 @@ Die beiden neuen Antworten (laut [Hook-Doku](https://code.claude.com/docs/en/hoo
 {"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Abgelehnt in ClaudeKarte. Der Nutzer hat Claude angehalten.","interrupt":true}}}
 ```
 
-Die Hooks in `settings.json` bleiben dafür gleich, v2 braucht keine Änderung daran.
+Die Hooks in `settings.json` bleiben dafür gleich, v2 braucht keine Änderung daran. v3 trägt mit `scripts/install.sh --apply` zusätzlich `TaskCreated` und `TaskCompleted` ein (für die Aufgabenliste), wieder mit Vorschau und Sicherung.
 
 **Fail-open:** Wenn die App nicht läuft, abstürzt oder du 9 Minuten nicht antwortest, verhält sich Claude Code normal (seine eigene Abfrage bzw. bei `claude -p` die übliche Ablehnung). Ohne deinen Klick gibt es nie eine Freigabe. Entscheidest du anderswo (Terminal, VS-Code-Panel), verschwindet die Karte, sobald Claude Code auflegt, das Werkzeug läuft (`PostToolUse`) oder die Sitzung weitergeht (`Stop`, `UserPromptSubmit`).
 
@@ -119,16 +141,20 @@ scripts/abnahme.sh                                 # alle Belege nach docs/beleg
 
 Der Ende-zu-Ende-Test startet die App mit eigenem Port und eigenem Datenordner (`.work/e2e`), schreibt eine temporäre Settings-Datei und lässt einen Testclient die Karte über die Test-Schnittstelle beantworten. Diese Schnittstelle ist nur mit `--test-api` aktiv. Eigene `~/.claude`-Einstellungen werden dabei nicht geladen (`--setting-sources project`).
 
-Die Test-Schnittstelle kennt die Aktionen `allow`, `deny`, `terminal`, `answer`, `reply` und seit v2 `cancel`, `stop`, `select` und `key`. `key` (z. B. `{"action":"key","key":"down"}`) läuft durch dieselbe Tastatur-Logik wie die echte Tastatur, mit Sperre und Halten.
+Die Test-Schnittstelle kennt die Aktionen `allow`, `deny`, `terminal`, `answer`, `reply`, seit v2 `cancel`, `stop`, `select` und `key`, seit v3 `allow-always`, `plan-approve` und `plan-feedback` (mit `text`). `key` (z. B. `{"action":"key","key":"down"}`) läuft durch dieselbe Tastatur-Logik wie die echte Tastatur, mit Sperre und Halten.
 
 Startargumente der App:
 - `--port <n>` (oder `CLAUDEKARTE_PORT`)
 - `CLAUDEKARTE_HOME=<Ordner>` statt `~/.claudekarte`
-- `--demo <freigabe|frage|frage-text|gefahr|fertig|warteschlange|sitzungen|lang|breit|frage-abbrechen|freigabe-stoppen|blaettern>`
+- `--demo <freigabe|frage|frage-text|gefahr|fertig|warteschlange|sitzungen|lang|breit|frage-abbrechen|freigabe-stoppen|blaettern|bildschirm|immer-erlauben|plan>`
 - `--screenshots <Ordner>`
 - `--no-hotkey`: kein globales Kürzel (Tests und Screenshots nehmen es dir so nicht weg)
 - `--reduce-motion`: Hawara ohne Animation wie bei *Bewegung reduzieren*, ohne die Systemeinstellung zu ändern
+- `--debug-focus`: Fokus-Ereignisse mit Key-Window und App vorn nach stderr (Handtest „Tippen in anderen Apps“)
+- `--focus-status`: „Nicht stören“ auch während eines macOS-Fokus (braucht das Recht „Fokus-Status“, siehe Bekannte Grenzen)
 - `--test-api` (nur für Tests)
+
+Screenshots: `scripts/screenshots.sh` legt die v1/v2-Demos als 01–12 ab, Menüleiste, Hawara und Icons als 13–15 und die v3-Demos ab 20 (`20-bildschirm`, `21-immer-erlauben`, `22-plan`). Die v3-Bilder fehlen noch, weil v3 nicht auf einem Mac gebaut wurde.
 
 ## Installation (erst nach deinem Ok)
 
@@ -144,6 +170,7 @@ Nichts davon passiert automatisch:
    Das Skript fügt nur ClaudeKarte-Einträge hinzu. Deine bestehenden Hooks (z. B. dein `SessionEnd`-Hook) bleiben unberührt; das prüft das Skript vor dem Schreiben. Die Datei bekommt danach die Rechte 0600, weil sie das Token enthält.
 4. Optional ein Anmeldeobjekt: Systemeinstellungen → Allgemein → Anmeldeobjekte → ClaudeKarte.
 5. Optional der Mod für „Antworten schreiben“: `scripts/install.sh --apply --with-mod`. Das trägt den Mod-Ordner in `env.CLAUDE_CODE_PLUGIN_DIRS` und das Token in `pluginConfigs.karte-send` ein, wieder mit Vorschau und Sicherung. Einzelheiten stehen in [mod/karte-send/README.md](mod/karte-send/README.md). Im Plan hieß der Mod „claude-karte-send“, aber `claude plugin validate` reserviert Namen mit `claude-` für Anthropic.
+6. Optional die Statuszeile für die Nutzungslimits im Menü (v3): `scripts/install.sh --apply --with-statusline`. Sie trägt `statusLine` mit `scripts/statusline.py` ein (kein Token in der Zeile, das Skript liest die Token-Datei selbst). Eine eigene Statuszeile ersetzt das Skript nie, dann bricht es ab.
 
 ## Deinstallation
 
@@ -152,7 +179,7 @@ scripts/uninstall.sh            # Vorschau
 scripts/uninstall.sh --apply    # Sicherung, nachfragen, alle ClaudeKarte-Hooks entfernen
 ```
 
-Entfernt werden die Hooks und, falls eingetragen, der Mod (`CLAUDE_CODE_PLUGIN_DIRS`-Eintrag und `pluginConfigs.karte-send`). Hooks werden nur für den Standardport 53210 entfernt. Hast du die App mit einem anderen Port eingetragen, gib ihn an: `scripts/uninstall.sh --apply --port <n>`.
+Entfernt werden die Hooks, die eigene Statuszeile von ClaudeKarte und, falls eingetragen, der Mod (`CLAUDE_CODE_PLUGIN_DIRS`-Eintrag und `pluginConfigs.karte-send`). Hooks werden nur für den Standardport 53210 entfernt. Hast du die App mit einem anderen Port eingetragen, gib ihn an: `scripts/uninstall.sh --apply --port <n>`.
 
 Danach die App beenden und aus `/Applications` löschen, das Anmeldeobjekt entfernen und bei Bedarf `~/.claudekarte` löschen. Sicherungen der Settings liegen neben der Datei als `settings.json.claudekarte-backup-<Zeit>`.
 
@@ -186,7 +213,16 @@ Danach die App beenden und aus `/Applications` löschen, das Anmeldeobjekt entfe
 - **Menütexte** sind einzeilig, gekürzt und gesäubert wie alle Anzeigetexte (Steuer-, Richtungs- und Nullbreitenzeichen sichtbar als `�`, Zeilenumbrüche als `⏎`).
 - Der Mod meldet sich per Challenge-Response an. Er schickt nie das Token, sondern `HMAC(Token, Zufallswert‖Zeit‖Sitzung)`, und prüft die HMAC-Signatur jeder Nachricht. Ein fremdes Programm auf dem Port erfährt so nichts und kann keine Eingaben unterschieben. Jeder Zufallswert gilt nur einmal und höchstens ±60 s.
 - Ist der Port beim Start belegt oder musste das Token neu erzeugt werden, zeigt die App eine Warnkarte unter der Notch.
-- Befehle und Antworten werden nicht gespeichert, es gibt kein Protokoll. Netzverbindungen nach außen, Analyse oder Update-Check gibt es nicht.
+- Befehle und Antworten werden nicht gespeichert, es gibt kein Protokoll. Auf der Platte liegen nur:
+  - die Bildschirmfotos, die du selbst anforderst (`~/.claudekarte/shots`, Ordner 0700, Dateien 0600, nach 24 h gelöscht, beim Abbrechen sofort),
+  - Tageszähler in `~/.claudekarte/stats.json` (0600): je Tag Sitzungen, erlaubt, abgelehnt, Fragen, Arbeitszeit. Keine Befehle, keine Texte, keine Projektnamen.
+
+  Tokens und Kosten der letzten 30 Tage liest die App aus den Protokollen von Claude Code (`~/.claude/projects`, nur die `usage`-Felder) und behält sie nur im Speicher, ebenso die Nutzungslimits aus der Statuszeile.
+- Netzverbindungen nach außen, Analyse oder Update-Check gibt es nicht. Die Statuszeile spricht nur mit `127.0.0.1` und schickt nur `rate_limits`. Bewusst nicht benutzt: die interne OAuth-Schnittstelle mit dem Schlüsselbund-Token.
+- **Immer erlauben (v3)** gibt nur eine Regel zurück, die Claude Code selbst vorschlägt, unverändert und nur mit Ziel `localSettings`. Angeboten wird sie nur, wenn der Befehl weder gefährlich noch lang noch gekürzt ist, die Regel für genau dieses Werkzeug gilt, keine versteckten Zeichen und keine unbekannten Felder enthält, keine Pfade außerhalb des Projekts oder in `.git`, `.claude`, `.env*` usw. betrifft und kein zu weites Präfix ist (`python3:*`, `bash -c:*`, `npx:*`, `git:*` …). Übernommen wird sie nur per 1,2 s Halten. **Rückgängig:** die Regel aus `<Projekt>/.claude/settings.local.json` (`permissions.allow`) löschen.
+- **Plan-Karte (v3):** Der Plan ist gesäubert wie alle Anzeigetexte, Links sind nur Text, Code-Blöcke und Tabellen brechen um. *Umsetzen* per Klick erst, wenn bis zum Ende gerollt wurde (oder alles sichtbar ist); per Tastatur immer nur per Halten.
+- **Zurückspringen (v3)** liest die Prozessliste (`ps`, Arbeitsverzeichnis per `proc_pidinfo`) und schickt Terminal nur ein festes AppleScript mit einem streng geprüften TTY (`/dev/ttysNNN`). Dafür fragt macOS einmal nach dem Recht „Automation → Terminal“.
+- **Bildschirmfotos** gibt es nur auf Klick. Dafür braucht die App das Recht „Bildschirmaufnahme“; ohne Recht erscheint ein Hinweis mit Knopf zu den Einstellungen.
 - `settings.json` wird nur über die Skripte geändert:
   - Trockenlauf ist Standard, vor dem Schreiben gibt es eine Rückfrage und eine Sicherung (0600).
   - Ist die Datei inzwischen geändert worden, bricht das Skript ab.
@@ -208,6 +244,9 @@ Der Mod ist davon nicht betroffen (siehe oben).
 - **Mod-API:** Early Access, kann sich mit Claude-Code-Updates ändern. Die Karte funktioniert auch ohne Mod.
 - **⌃⌥Leertaste** ist in macOS auch das Standardkürzel für „Nächste Eingabequelle“, wenn mehrere Tastaturbelegungen aktiv sind. Dann kann die Anmeldung scheitern (das Menü zeigt es), oder das Kürzel fehlt dort. Abhilfe: anderes Kürzel in `~/.claudekarte/hotkey`.
 - Ob die Tastatur nach der Fokus-Abgabe wirklich wieder im Terminal bzw. in VS Code ankommt, prüft nur der Handtest. Automatisch belegt ist: Das Panel ist danach kein Key-Window mehr, die App ist nicht aktiv, vorn ist weiter die vorherige App.
+- **Fokus-Status (v3):** Den macOS-Fokus gibt Apple laut Doku nur Apps mit der Berechtigung „Communication Notifications“. Eine ad hoc signierte App bekommt ihn darum vermutlich nicht; „Nicht stören“ bei Fokus gibt es deshalb nur mit `--focus-status` und ohne Gewähr. Präsentationen erkennt die App für Keynote, PowerPoint und die Canva-App, nicht für Canva im Browser.
+- **Zurückspringen in VS Code (v3)** öffnet den Ordner der Sitzung wie `open -a "Visual Studio Code" <Ordner>`. Läuft Claude in einem Unterordner des offenen Ordners, kann VS Code ein neues Fenster öffnen (Handtest). Das Claude-Panel selbst wird noch nicht gezielt geöffnet.
+- **Aufgabenliste (v3):** Für `TodoWrite` und die Hooks `TaskCreated`/`TaskCompleted` stehen die Felder in der Doku; bei `TaskCreate`/`TaskUpdate` liest die App die Kennung aus `tool_response` (`task.id`, `id` oder `taskId`), das ist eine Annahme (Handtest).
 - Signiert ist die App nur ad hoc. Mit `CLAUDEKARTE_SIGN_IDENTITY=<Name> scripts/build.sh` lässt sich ein selbst erstelltes Zertifikat verwenden.
 
-Weitere Unterlagen: [PLAN.md](PLAN.md), [ABNAHME.md](ABNAHME.md) (v1), [PLAN-V2.md](PLAN-V2.md), [ABNAHME-V2.md](ABNAHME-V2.md) (v2), [HANDTEST.md](HANDTEST.md).
+Weitere Unterlagen: [PLAN.md](PLAN.md), [ABNAHME.md](ABNAHME.md) (v1), [PLAN-V2.md](PLAN-V2.md), [ABNAHME-V2.md](ABNAHME-V2.md) (v2), [PLAN-V3.md](PLAN-V3.md), [ABNAHME-V3.md](ABNAHME-V3.md) (v3), [HANDTEST.md](HANDTEST.md).

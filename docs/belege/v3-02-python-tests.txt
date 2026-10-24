@@ -1,0 +1,50 @@
+# v3: Python-Tests (Installations-Skripte, Statuszeile, E2E-Helfer), 2026-10-24 20:25 UTC, Python 3.13.17
+test_missing_or_broken_file_is_empty (test_e2e_helpers.LocalRulesTests.test_missing_or_broken_file_is_empty) ... ok
+test_reads_allow_rules (test_e2e_helpers.LocalRulesTests.test_reads_allow_rules) ... ok
+test_collects_tool_uses_in_order (test_e2e_helpers.ParseStreamTests.test_collects_tool_uses_in_order) ... ok
+test_ignores_odd_lines (test_e2e_helpers.ParseStreamTests.test_ignores_odd_lines) ... ok
+test_tool_uses_after (test_e2e_helpers.ParseStreamTests.test_tool_uses_after) ... ok
+test_review_s4_concurrent_change_aborts (test_settings_tool.ConcurrencyTests.test_review_s4_concurrent_change_aborts) ... ok
+test_dry_run_without_token_uses_placeholder (test_settings_tool.DryRunTests.test_dry_run_without_token_uses_placeholder) ... ok
+test_dry_run_writes_nothing (test_settings_tool.DryRunTests.test_dry_run_writes_nothing) ... ok
+test_apply_without_token_fails (test_settings_tool.InstallTests.test_apply_without_token_fails) ... ok
+test_backup_is_created_with_0600 (test_settings_tool.InstallTests.test_backup_is_created_with_0600) ... ok
+test_insecure_token_file_is_refused (test_settings_tool.InstallTests.test_insecure_token_file_is_refused) ... ok
+test_install_adds_only_karte_and_keeps_foreign_hooks (test_settings_tool.InstallTests.test_install_adds_only_karte_and_keeps_foreign_hooks) ... ok
+test_install_is_idempotent (test_settings_tool.InstallTests.test_install_is_idempotent) ... ok
+test_invalid_json_is_not_touched (test_settings_tool.InstallTests.test_invalid_json_is_not_touched) ... ok
+test_missing_settings_file_is_created (test_settings_tool.InstallTests.test_missing_settings_file_is_created) ... ok
+test_refusal_writes_nothing (test_settings_tool.InstallTests.test_refusal_writes_nothing) ... ok
+test_settings_file_becomes_0600 (test_settings_tool.InstallTests.test_settings_file_becomes_0600) ... ok
+test_symlinked_settings_keeps_link (test_settings_tool.InstallTests.test_symlinked_settings_keeps_link) ... ok
+test_install_with_mod_and_uninstall (test_settings_tool.ModTests.test_install_with_mod_and_uninstall) ... ok
+test_missing_mod_dir_is_refused (test_settings_tool.ModTests.test_missing_mod_dir_is_refused) ... ok
+test_mod_only_settings_are_removed_completely (test_settings_tool.ModTests.test_mod_only_settings_are_removed_completely) ... ok
+test_review_h4_symlinked_token_refused (test_settings_tool.StrictJSONTests.test_review_h4_symlinked_token_refused) ... ok
+test_review_s11_duplicate_keys_abort (test_settings_tool.StrictJSONTests.test_review_s11_duplicate_keys_abort) ... ok
+test_review_s11_infinity_aborts (test_settings_tool.StrictJSONTests.test_review_s11_infinity_aborts) ... ok
+test_foreign_http_hooks_are_not_removed (test_settings_tool.UninstallTests.test_foreign_http_hooks_are_not_removed) ... ok
+test_mixed_group_keeps_foreign_hook (test_settings_tool.UninstallTests.test_mixed_group_keeps_foreign_hook) ... ok
+test_review_s3_other_port_is_left_alone (test_settings_tool.UninstallTests.test_review_s3_other_port_is_left_alone) ... ok
+test_review_s3_similar_foreign_hook_survives_uninstall (test_settings_tool.UninstallTests.test_review_s3_similar_foreign_hook_survives_uninstall) ... ok
+test_review_s8_old_token_masked_on_reinstall (test_settings_tool.UninstallTests.test_review_s8_old_token_masked_on_reinstall) ... ok
+test_review_s8_uninstall_preview_masks_token (test_settings_tool.UninstallTests.test_review_s8_uninstall_preview_masks_token) ... ok
+test_uninstall_dry_run (test_settings_tool.UninstallTests.test_uninstall_dry_run) ... ok
+test_uninstall_restores_original (test_settings_tool.UninstallTests.test_uninstall_restores_original) ... ok
+test_uninstall_without_karte_changes_nothing (test_settings_tool.UninstallTests.test_uninstall_without_karte_changes_nothing) ... ok
+test_dry_run_shows_statusline (test_statusline.StatusLineInstallTests.test_dry_run_shows_statusline) ... ok
+test_foreign_statusline_is_never_replaced (test_statusline.StatusLineInstallTests.test_foreign_statusline_is_never_replaced) ... ok
+test_install_with_statusline_and_uninstall (test_statusline.StatusLineInstallTests.test_install_with_statusline_and_uninstall) ... ok
+test_paths_with_spaces_are_quoted_and_recognized (test_statusline.StatusLineInstallTests.test_paths_with_spaces_are_quoted_and_recognized) ... ok
+test_broken_input (test_statusline.StatusLineScriptTests.test_broken_input) ... ok
+test_default_opener_ignores_proxies (test_statusline.StatusLineScriptTests.test_default_opener_ignores_proxies) ... ok
+test_fail_open_when_app_is_down (test_statusline.StatusLineScriptTests.test_fail_open_when_app_is_down) ... ok
+test_no_token_or_unsafe_token_sends_nothing (test_statusline.StatusLineScriptTests.test_no_token_or_unsafe_token_sends_nothing) ... ok
+test_port_argument (test_statusline.StatusLineScriptTests.test_port_argument) ... ok
+test_sends_only_limits_and_prints_line (test_statusline.StatusLineScriptTests.test_sends_only_limits_and_prints_line) ... ok
+test_without_limits_nothing_is_sent (test_statusline.StatusLineScriptTests.test_without_limits_nothing_is_sent) ... ok
+
+----------------------------------------------------------------------
+Ran 44 tests in 0.144s
+
+OK
