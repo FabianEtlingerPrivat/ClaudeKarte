@@ -92,6 +92,13 @@ final class AppController: NSObject {
     private var checkingFinishedID: UUID?
     private var lastQueueCount = 0
     private var lastFinishedID: UUID?
+    /// Tagesstatistik (v3): gespeicherter Stand der Zähler und Tokens der letzten 30 Tage (nur im Speicher).
+    private var statsSavedRevision = 0
+    private var statsTimer: Timer?
+    private var tokenDays: [String: UsageLog.DayTotal] = [:]
+    private var tokenScanAt: Date?
+    private var tokenScanRunning = false
+    private var tokenScanCache = UsageLog.ScanCache()
     private var hawaraTimer: Timer?
     private var hawaraState: HawaraSprite.State?
     /// Beginn des aktuellen Zustands (Takt 0).
@@ -123,6 +130,7 @@ final class AppController: NSObject {
         }
         startShotCleanup()
         setupQuiet()
+        setupStats()
         if let demo = options.demo { showDemo(demo) }
         if let dir = options.screenshotsDir {
             Task { await ScreenshotRunner(controller: self, directory: dir).run() }
@@ -132,6 +140,7 @@ final class AppController: NSObject {
     func shutdown() {
         store.shutdown()
         server?.stop()
+        saveStats()
     }
 
     private func startServer() {
@@ -686,6 +695,7 @@ final class AppController: NSObject {
         overview.target = self
         menu.addItem(overview)
         menu.addItem(quietMenuItem())
+        addStats(to: menu)
         let shotTarget = ShotPlan.target(store: store)
         let shot = NSMenuItem(title: "Bildschirm an Claude schicken", action: #selector(shotAction), keyEquivalent: "")
         shot.target = self
@@ -911,6 +921,102 @@ final class AppController: NSObject {
         timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         reminderTimer = timer
+    }
+
+    // MARK: - Tagesstatistik
+
+    private func setupStats() {
+        // Demos zählen nie mit.
+        store.excludedFromStats = { [weak self] sid in
+            MainActor.assumeIsolated { self?.demoSessions.contains(sid) ?? false }
+        }
+        store.loadStats(StatsFile.load(StatsFile.url()))
+        statsSavedRevision = store.statsRevision
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveStats() }
+        }
+        timer.tolerance = 10
+        RunLoop.main.add(timer, forMode: .common)
+        statsTimer = timer
+        // Die Protokolle erst nach dem Start lesen, damit die App sofort bereit ist.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            MainActor.assumeIsolated { self?.scanTokensIfDue() }
+        }
+    }
+
+    /// `stats.json` (0600) schreiben, wenn sich Zähler geändert haben. Nie im Screenshot-Lauf.
+    private func saveStats() {
+        guard options.screenshotsDir == nil, store.statsRevision != statsSavedRevision else { return }
+        do {
+            try StatsFile.save(store.stats, to: StatsFile.url())
+            statsSavedRevision = store.statsRevision
+        } catch {
+            FileHandle.standardError.write(Data("ClaudeKarte: stats.json: \(error)\n".utf8))
+        }
+    }
+
+    /// Ordner mit den Protokollen von Claude Code (`CLAUDE_CONFIG_DIR` bzw. `~/.claude`).
+    static func claudeProjectsDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        let base = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude", isDirectory: true)
+        return base.appendingPathComponent("projects", isDirectory: true)
+    }
+
+    /// Tokens und Kosten der letzten 30 Tage im Hintergrund lesen (höchstens alle 10 min).
+    private func scanTokensIfDue() {
+        guard !tokenScanRunning, tokenScanAt.map({ Date().timeIntervalSince($0) >= 600 }) ?? true else { return }
+        tokenScanRunning = true
+        let projects = Self.claudeProjectsDirectory()
+        let initial = tokenScanCache
+        let since = Date().addingTimeInterval(-30 * 86400)
+        Task.detached(priority: .utility) { [weak self] in
+            var cache = initial
+            let records = UsageLog.scan(projects: projects, since: since, cache: &cache)
+            let days = UsageLog.summarize(records, since: since)
+            let finalCache = cache
+            await MainActor.run {
+                guard let self else { return }
+                self.tokenDays = days
+                self.tokenScanCache = finalCache
+                self.tokenScanAt = Date()
+                self.tokenScanRunning = false
+            }
+        }
+    }
+
+    /// Menüabschnitt „Heute" und Untermenü „Letzte 30 Tage".
+    private func addStats(to menu: NSMenu) {
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "Heute"))
+        for line in StatsText.today(store.stats.day(Date(), timeZone: store.statsTimeZone)) {
+            let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            item.indentationLevel = 1
+            menu.addItem(item)
+        }
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        func line(_ text: String) {
+            let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            sub.addItem(item)
+        }
+        if tokenDays.isEmpty {
+            line(tokenScanAt == nil ? "Wird im Hintergrund gelesen …" : "Keine Einträge in ~/.claude/projects")
+        } else {
+            for key in tokenDays.keys.sorted(by: >).prefix(30) {
+                if let total = tokenDays[key] { line(StatsText.dayLine(key, total)) }
+            }
+            sub.addItem(.separator())
+            let tokens = tokenDays.values.reduce(0) { $0 + $1.tokens }
+            let cost = tokenDays.values.reduce(0.0) { $0 + $1.cost }
+            line("Summe: \(StatsText.tokens(tokens)) Tokens · ~\(StatsText.dollars(cost))")
+        }
+        line("Geschätzt nach Listenpreisen aus ~/.claude/projects (bei Pro/Max pauschal bezahlt)")
+        if let at = tokenScanAt { line("Stand \(UsageLimits.clock(at, timeZone: .current)), höchstens alle 10 min neu") }
+        let item = NSMenuItem(title: "Letzte 30 Tage", action: nil, keyEquivalent: "")
+        item.submenu = sub
+        menu.addItem(item)
     }
 
     // MARK: - Zurückspringen
@@ -1274,5 +1380,7 @@ extension AppController: NSMenuDelegate {
         guard menu === statusItem?.menu else { return }
         menu.removeAllItems()
         fillMenu(menu)
+        // Tokens im Hintergrund neu lesen, höchstens alle 10 min (erscheinen beim nächsten Öffnen).
+        scanTokensIfDue()
     }
 }

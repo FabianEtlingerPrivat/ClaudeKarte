@@ -305,6 +305,15 @@ public final class KarteStore {
     public private(set) var recentResolutions: [(id: UUID, resolution: Resolution)] = []
     /// Nutzungslimits aus der Statuszeile (v3), nur im Speicher.
     public private(set) var usage: UsageLimits?
+    /// Tageszähler (v3): Sitzungen, Freigaben, Fragen, Arbeitszeit. Nur Zahlen, keine Inhalte.
+    @ObservationIgnored public private(set) var stats = StatsBook()
+    /// Steigt bei jeder Änderung der Zähler (die App speichert dann `stats.json`).
+    @ObservationIgnored public private(set) var statsRevision = 0
+    @ObservationIgnored public var statsTimeZone = TimeZone.current
+    /// Sitzungen, die nicht zählen (Demos der App).
+    @ObservationIgnored public var excludedFromStats: (String) -> Bool = { _ in false }
+    /// Seit wann eine Sitzung arbeitet (für die Arbeitszeit).
+    @ObservationIgnored private var workingSince: [String: Date] = [:]
 
     public let config: StoreConfig
     private let now: () -> Date
@@ -373,6 +382,7 @@ public final class KarteStore {
     public func receivePermission(_ input: HookInput, sink: ResponseSink) {
         let tool = input.toolName ?? "?"
         touch(input, phase: .waiting)
+        noteWork(input.sessionID)
         // Fragen laufen über den PreToolUse-Hook; hier nicht doppelt anzeigen.
         if tool == "AskUserQuestion" {
             sink.send(.json(HookReply.passThrough))
@@ -398,14 +408,19 @@ public final class KarteStore {
         }
         let card = QuestionCard(questions: questions, originalInput: original, toolUseID: input.toolUseID)
         enqueue(input, kind: .question(card), sink: sink)
+        count(input.sessionID) { $0.questions += 1 }
+        noteWork(input.sessionID)
     }
 
     /// Alle übrigen Ereignisse: Status aktualisieren, sofort antworten.
     public func receiveStatus(_ input: HookInput) {
         let sid = input.sessionID
+        defer { noteWork(sid) }
         switch input.event {
         case .sessionStart:
             touch(input, phase: .idle)
+            // /clear und /compact beginnen keine neue Sitzung im Sinn der Statistik.
+            if input.source != "clear", input.source != "compact" { count(sid) { $0.sessions += 1 } }
         case .sessionEnd:
             // Die „Fertig"-Karte bleibt stehen (sie blendet sich selbst aus); antworten geht nicht mehr.
             passThroughAll(sessionID: sid, reason: .sessionMovedOn)
@@ -458,6 +473,32 @@ public final class KarteStore {
                                     tasksLine: tasks?.countText.map { "Aufgaben: \($0) erledigt" })
         case .permissionRequest:
             break
+        }
+    }
+
+    /// Gespeicherte Tageszähler übernehmen (beim Start).
+    public func loadStats(_ book: StatsBook) {
+        stats = book
+        stats.prune(now: now(), timeZone: statsTimeZone)
+    }
+
+    /// Eine Arbeitet-Phase zählt höchstens so lange (z. B. wenn der Rechner schlief).
+    static let maxWorkInterval: TimeInterval = 2 * 3600
+
+    private func count(_ sid: String, _ change: (inout DayCounters) -> Void) {
+        guard !excludedFromStats(sid) else { return }
+        stats.update(at: now(), timeZone: statsTimeZone, change)
+        statsRevision += 1
+    }
+
+    /// Arbeitszeit mitschreiben: beginnt mit „arbeitet", endet mit jeder anderen Phase oder dem Sitzungsende.
+    private func noteWork(_ sid: String) {
+        let working = sessions[sid]?.phase == .working
+        if working, workingSince[sid] == nil {
+            workingSince[sid] = now()
+        } else if !working, let start = workingSince.removeValue(forKey: sid) {
+            let seconds = min(max(0, now().timeIntervalSince(start)), Self.maxWorkInterval)
+            count(sid) { $0.workSeconds += seconds }
         }
     }
 
@@ -611,6 +652,7 @@ public final class KarteStore {
     private func markReplied(_ sessionID: String) {
         if finished?.sessionID == sessionID { finished = nil }
         sessions[sessionID]?.phase = .working
+        noteWork(sessionID)
     }
 
     // MARK: - Intern
@@ -714,6 +756,12 @@ public final class KarteStore {
         timeouts.removeValue(forKey: id)?.cancel()
         recentResolutions.append((id, resolution))
         if recentResolutions.count > 50 { recentResolutions.removeFirst(recentResolutions.count - 50) }
+        // Statistik: nur Entscheidungen in ClaudeKarte (nicht „Im Terminal", Zeitüberschreitung usw.).
+        switch resolution {
+        case .allowed, .allowedAlways: count(item.sessionID) { $0.allowed += 1 }
+        case .denied, .stopped, .revised: count(item.sessionID) { $0.denied += 1 }
+        default: break
+        }
         if !hasPending(sessionID: item.sessionID), sessions[item.sessionID]?.phase == .waiting {
             switch resolution {
             case .allowed, .allowedAlways, .answered, .revised: sessions[item.sessionID]?.phase = .working
@@ -722,5 +770,6 @@ public final class KarteStore {
             default: break
             }
         }
+        noteWork(item.sessionID)
     }
 }

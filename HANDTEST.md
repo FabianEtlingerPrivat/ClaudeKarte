@@ -271,3 +271,11 @@ Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Cod
 - [ ] *Bewegung reduzieren* an: Der Rand wechselt nur kurz die Farbe (kein weiches Aufleuchten), der Hawara steht still
 - [ ] Während „Nicht stören“: kein Leuchten, normales Winken
 - [ ] CPU im Leerlauf weiter unter 0,5 % (`scripts/cpu.py`), auch mit einer Karte, die seit 2 min wartet (Zahl notieren)
+
+### 22. Tagesstatistik (J)
+
+- [ ] Menü → Abschnitt **Heute**: „N Sitzungen · Arbeitszeit X h Y min“ und „Freigaben: A erlaubt, B abgelehnt · C Fragen“. Nach einer Freigabe auf der Karte steigt die Zahl; *Im Terminal* zählt nicht
+- [ ] Demos zählen **nicht** mit
+- [ ] `cat ~/.claudekarte/stats.json`: nur Zahlen je Tag (keine Befehle, keine Texte, keine Projektnamen), `ls -l` zeigt `-rw-------`. App neu starten: Zahlen bleiben
+- [ ] Untermenü **Letzte 30 Tage** (etwa 20 s nach dem Start bzw. beim zweiten Öffnen): je Tag „Fr 24.10.  1,2 Mio. Tokens · ~3,40 $“ und eine Summe. Mit `npx ccusage daily` vergleichen: Tokens etwa gleich? (Kosten sind eine Schätzung nach Listenpreisen; „+“ heißt: für ein Modell ohne bekannten Preis fehlt ein Teil)
+- [ ] Großer `~/.claude/projects`-Ordner: Menü öffnet trotzdem sofort, CPU nur kurz beim Lesen (höchstens alle 10 min)

@@ -117,7 +117,7 @@ public struct UsageLimits: Sendable, Equatable {
         return "am " + String(format: "%02d.%02d.", c.day ?? 0, c.month ?? 0) + " " + time
     }
 
-    static func clock(_ date: Date, timeZone: TimeZone) -> String {
+    public static func clock(_ date: Date, timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let c = calendar.dateComponents([.hour, .minute], from: date)
