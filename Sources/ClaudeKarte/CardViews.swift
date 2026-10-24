@@ -211,7 +211,7 @@ struct CardContent: View {
                            pager: total > 1 ? Pager(index: index, total: total,
                                                     previous: { actions.perform(item.id, .previous) },
                                                     next: { actions.perform(item.id, .next) }) : nil,
-                           jump: { actions.jump(item.sessionID) })
+                           jump: { actions.jump(item.sessionID) }, branch: item.branch)
                 let keys = KeyHints(focused: presentation.keyboardFocus, hotKey: presentation.hotKeyDisplay, canPage: total > 1)
                 switch item.kind {
                 case .permission(let card):
@@ -265,6 +265,8 @@ struct CardHeader: View {
     var pager: Pager?
     /// Klick auf den Projektnamen holt das Fenster der Sitzung nach vorn (v3).
     var jump: (() -> Void)?
+    /// Git-Branch neben dem Projekt (v3).
+    var branch: String?
 
     var body: some View {
         HStack(spacing: 7) {
@@ -272,6 +274,9 @@ struct CardHeader: View {
                 .matchedGeometryEffect(id: "status-dot", in: ns)
             ProjectLink(project: project, jump: jump)
                 .matchedGeometryEffect(id: "project", in: ns)
+            if let branch {
+                BranchLabel(branch: branch)
+            }
             if let agent {
                 Text("· \(agent)")
                     .font(.system(size: 12))
@@ -305,6 +310,20 @@ struct CardHeader: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .help(help)
+    }
+}
+
+/// Git-Branch klein und grau neben dem Projekt.
+struct BranchLabel: View {
+    let branch: String
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.triangle.branch").font(.system(size: 9.5, weight: .semibold))
+            Text(branch).font(.system(size: 11.5)).lineLimit(1).truncationMode(.middle)
+        }
+        .foregroundStyle(.white.opacity(0.45))
+        .help("Git-Branch")
     }
 }
 
@@ -1080,6 +1099,9 @@ struct FinishedView: View {
                     .foregroundStyle(StatusTone.done.color)
                 ProjectLink(project: card.projectName, jump: { actions.jump(card.sessionID) })
                     .matchedGeometryEffect(id: "project", in: ns)
+                if let branch = card.branch {
+                    BranchLabel(branch: branch)
+                }
                 Spacer()
                 Button { actions.dismissFinished() } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
@@ -1095,6 +1117,11 @@ struct FinishedView: View {
                 .foregroundStyle(.white.opacity(0.9))
                 .lineLimit(4)
                 .fixedSize(horizontal: false, vertical: true)
+            if let tasks = card.tasksLine {
+                Label(tasks, systemImage: "checklist")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
             if modConnected {
                 HStack(spacing: 8) {
                     TextField("Antwort an Claude …", text: Binding(get: { ui.replyText }, set: { ui.replyText = $0 }))

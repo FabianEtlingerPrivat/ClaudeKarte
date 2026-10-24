@@ -11,6 +11,12 @@ public struct SessionInfo: Sendable, Equatable, Identifiable {
     public var projectName: String
     public var phase: SessionPhase
     public var currentTool: String?
+    /// Was das Werkzeug gerade tut, z. B. „liest CLAUDE.md" (v3).
+    public var currentActivity: String?
+    /// Git-Branch des Projekts (v3), ohne Repo `nil`.
+    public var branch: String?
+    /// Aufgabenliste der Sitzung (v3).
+    public var tasks = TaskProgress()
     public var waitingMessage: String?
     public var lastSummary: String?
     public var startedAt: Date
@@ -21,7 +27,7 @@ public struct SessionInfo: Sendable, Equatable, Identifiable {
     public var statusText: String {
         switch phase {
         case .idle: "bereit"
-        case .working: currentTool.map { "arbeitet · \($0)" } ?? "arbeitet"
+        case .working: (currentActivity ?? currentTool).map { "arbeitet · \($0)" } ?? "arbeitet"
         case .waiting: "wartet auf dich"
         case .done: "fertig"
         }
@@ -224,6 +230,8 @@ public struct PendingItem: Sendable, Equatable, Identifiable {
     var toolName: String
     var toolInput: JSONValue?
     var toolUseID: String?
+    /// Git-Branch der Sitzung beim Erscheinen der Karte (v3).
+    public var branch: String? = nil
 }
 
 public struct FinishedCard: Sendable, Equatable, Identifiable {
@@ -232,6 +240,9 @@ public struct FinishedCard: Sendable, Equatable, Identifiable {
     public var projectName: String
     public var summary: String
     public let createdAt: Date
+    public var branch: String? = nil
+    /// „Aufgaben: 7 von 7 erledigt" (v3), ohne Aufgabenliste `nil`.
+    public var tasksLine: String? = nil
 }
 
 /// Wie ein offener Eintrag erledigt wurde.
@@ -295,6 +306,8 @@ public final class KarteStore {
 
     public let config: StoreConfig
     private let now: () -> Date
+    /// Liest den Git-Branch eines Ordners (in Tests ersetzbar).
+    private let gitBranch: (String) -> String?
 
     @ObservationIgnored private var lastCurrentID: UUID?
     @ObservationIgnored private var sinks: [UUID: ResponseSink] = [:]
@@ -302,9 +315,11 @@ public final class KarteStore {
     @ObservationIgnored private var outbox: [String: [String]] = [:]
     @ObservationIgnored private var pollers: [String: [(id: UUID, sink: ResponseSink, task: Task<Void, Never>)]] = [:]
 
-    public init(config: StoreConfig = StoreConfig(), now: @escaping () -> Date = Date.init) {
+    public init(config: StoreConfig = StoreConfig(), now: @escaping () -> Date = Date.init,
+                gitBranch: @escaping (String) -> String? = GitBranch.current(cwd:)) {
         self.config = config
         self.now = now
+        self.gitBranch = gitBranch
     }
 
     /// Die gewählte Karte, sonst die älteste.
@@ -397,16 +412,32 @@ public final class KarteStore {
         case .userPromptSubmit:
             touch(input, phase: .working)
             sessions[sid]?.currentTool = nil
+            sessions[sid]?.currentActivity = nil
             sessions[sid]?.waitingMessage = nil
             if finished?.sessionID == sid { finished = nil }
             passThroughAll(sessionID: sid, reason: .sessionMovedOn)
         case .preToolUse:
             touch(input, phase: hasPending(sessionID: sid) ? .waiting : .working)
-            if input.agentID == nil { sessions[sid]?.currentTool = input.toolName }
+            if input.agentID == nil {
+                sessions[sid]?.currentTool = input.toolName
+                sessions[sid]?.currentActivity = input.toolName.map { ToolActivity.describe(toolName: $0, toolInput: input.toolInput) }
+            }
         case .postToolUse:
             resolveElsewhere(input)
             touch(input, phase: hasPending(sessionID: sid) ? .waiting : .working)
-            if input.agentID == nil { sessions[sid]?.currentTool = nil }
+            if input.agentID == nil {
+                sessions[sid]?.currentTool = nil
+                sessions[sid]?.currentActivity = nil
+                switch input.toolName {
+                case "TodoWrite": sessions[sid]?.tasks.applyTodoWrite(input.toolInput)
+                case "TaskCreate": sessions[sid]?.tasks.applyTaskCreate(input: input.toolInput, response: input.toolResponse)
+                case "TaskUpdate": sessions[sid]?.tasks.applyTaskUpdate(input.toolInput)
+                default: break
+                }
+            }
+        case .taskCreated, .taskCompleted:
+            touch(input, phase: sessions[sid]?.phase ?? .working)
+            sessions[sid]?.tasks.applyHook(created: input.event == .taskCreated, id: input.taskID, subject: input.taskSubject)
         case .notification:
             touch(input, phase: .waiting)
             sessions[sid]?.waitingMessage = input.message.map { TextTools.oneLine($0, maxChars: 120) }
@@ -415,10 +446,14 @@ public final class KarteStore {
             touch(input, phase: .done)
             lastStopAt = now()
             sessions[sid]?.currentTool = nil
+            sessions[sid]?.currentActivity = nil
             let text = TextTools.oneLine(input.lastAssistantMessage ?? "", maxChars: 220)
             sessions[sid]?.lastSummary = text
+            let tasks = sessions[sid]?.tasks
             finished = FinishedCard(id: UUID(), sessionID: sid, projectName: sessions[sid]?.projectName ?? "Claude",
-                                    summary: text.isEmpty ? "Fertig." : text, createdAt: now())
+                                    summary: text.isEmpty ? "Fertig." : text, createdAt: now(),
+                                    branch: sessions[sid]?.branch,
+                                    tasksLine: tasks?.countText.map { "Aufgaben: \($0) erledigt" })
         case .permissionRequest:
             break
         }
@@ -583,13 +618,18 @@ public final class KarteStore {
             s.lastActivity = t
             s.phase = phase
             if let cwd = input.cwd, input.agentID == nil {
+                let moved = s.cwd != cwd
                 s.cwd = cwd
                 s.projectName = TextTools.projectName(cwd: cwd)
+                // Branch neu lesen, wenn sich der Ordner ändert und an den Grenzen eines Zugs (git checkout dazwischen).
+                if moved || [.sessionStart, .userPromptSubmit, .stop].contains(input.event) { s.branch = gitBranch(cwd) }
             }
             sessions[sid] = s
         } else {
-            sessions[sid] = SessionInfo(id: sid, cwd: input.cwd, projectName: TextTools.projectName(cwd: input.cwd),
-                                        phase: phase, startedAt: t, lastActivity: t)
+            var s = SessionInfo(id: sid, cwd: input.cwd, projectName: TextTools.projectName(cwd: input.cwd),
+                                phase: phase, startedAt: t, lastActivity: t)
+            if let cwd = input.cwd, input.agentID == nil { s.branch = gitBranch(cwd) }
+            sessions[sid] = s
         }
         if phase != .done, finished?.sessionID == sid, input.event != .notification { finished = nil }
     }
@@ -600,7 +640,8 @@ public final class KarteStore {
                                projectName: sessions[input.sessionID]?.projectName ?? TextTools.projectName(cwd: input.cwd),
                                agentType: input.agentID != nil ? TextTools.display(input.agentType ?? "Subagent", maxChars: 40, maxLines: 1) : nil,
                                createdAt: now(), kind: kind, toolName: input.toolName ?? "?",
-                               toolInput: input.toolInput, toolUseID: input.toolUseID)
+                               toolInput: input.toolInput, toolUseID: input.toolUseID,
+                               branch: sessions[input.sessionID]?.branch)
         queue.append(item)
         if selectedID == nil { selectedID = id }
         noteCurrent()

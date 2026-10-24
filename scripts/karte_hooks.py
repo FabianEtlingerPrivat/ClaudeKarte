@@ -12,7 +12,8 @@ DEFAULT_PORT = 53210
 
 # Ereignisse, die nur den Status melden (sofortige leere Antwort).
 STATUS_EVENTS_WITH_MATCHER = ["PostToolUse"]
-STATUS_EVENTS = ["Notification", "Stop", "SessionStart", "SessionEnd", "UserPromptSubmit"]
+# v3: TaskCreated/TaskCompleted für die Aufgabenliste im Menü.
+STATUS_EVENTS = ["Notification", "Stop", "SessionStart", "SessionEnd", "UserPromptSubmit", "TaskCreated", "TaskCompleted"]
 
 
 def base_url(port):

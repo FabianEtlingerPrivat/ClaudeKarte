@@ -228,3 +228,14 @@ Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Cod
 - [ ] Zwei Sitzungen im selben Ordner: Klick holt nur die App nach vorn (kein falscher Tab)
 - [ ] Sitzung in tmux oder iTerm: Klick tut nichts außer einem Warnton
 - [ ] Klick auf den Projektnamen entscheidet **nichts**, die Karte bleibt offen; Tippen landet danach im geholten Fenster
+
+### 18. Werkzeug, Branch und Aufgaben (F)
+
+- [ ] **Neue Hooks:** `scripts/install.sh` (Vorschau) zeigt zusätzlich `TaskCreated` und `TaskCompleted` (nur `+`-Zeilen). Nach `--apply` eine neue Sitzung starten: **keine** Meldung über ungültige Einstellungen. Falls Claude Code die beiden Ereignisse nicht kennt und meckert: hier notieren, dann `scripts/install.sh --apply` mit einem Stand ohne die beiden Zeilen in `scripts/karte_hooks.py`
+- [ ] Menü während Claude arbeitet: „<Projekt> · <Branch> – arbeitet · liest CLAUDE.md“ bzw. „führt `swift test` aus“, „sucht im Web“
+- [ ] Branch stimmt (auch in einem Worktree, z. B. `git worktree add ../wt`), nach `git checkout -b test` und der nächsten Eingabe zeigt das Menü den neuen Branch. Ordner ohne Git: kein Branch
+- [ ] Karte (Freigabe/Frage/Plan) zeigt im Kopf neben dem Projekt den Branch mit Zweig-Symbol, die Fertig-Karte ebenso
+- [ ] Claude mit Aufgabenliste arbeiten lassen („mach eine Todo-Liste mit 5 Punkten und arbeite sie ab“): Unter der Sitzung im Menü „Aufgaben ▰▰▰▱▱▱▱▱▱▱ 2 von 5 · <aktuelle Aufgabe>“, die Zahl steigt mit
+- [ ] Fertig-Karte danach: Zeile „Aufgaben: 5 von 5 erledigt“
+- [ ] Mit der neueren Aufgaben-API (TaskCreate/TaskUpdate bzw. Hooks TaskCreated/TaskCompleted): zählt das Menü richtig? Falls nicht, mit `claude --debug` die Felder von `tool_response` bzw. des Hooks notieren (die App liest `task.id`/`id`/`taskId` und `task_id`/`task_subject`)
+- [ ] Menü → Demo → *Demo mehrere Sitzungen*: Aufgabenzeile „2 von 4 · App anbinden“

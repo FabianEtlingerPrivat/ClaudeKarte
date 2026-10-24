@@ -2,7 +2,8 @@ import Foundation
 
 /// Inhalt des Menüleisten-Menüs (rein und testbar; die App baut daraus das `NSMenu`).
 ///
-/// Je Sitzung: Projekt, Status mit Werkzeug und „N offen", darunter ihre offenen Karten.
+/// Je Sitzung: Projekt (mit Branch), Status mit Werkzeug und Ziel und „N offen", darunter die Aufgabenliste
+/// („▰▰▰▱▱▱▱▱▱▱ 3 von 7 · aktuelle Aufgabe") und ihre offenen Karten.
 /// Alle Texte sind einzeilig, gekürzt und gesäubert (`TextTools.display`).
 public struct MenuModel: Sendable, Equatable {
     public struct Card: Sendable, Equatable {
@@ -19,10 +20,14 @@ public struct MenuModel: Sendable, Equatable {
         public var cards: [Card]
         /// Weitere offene Karten, die nicht einzeln aufgeführt werden.
         public var hiddenCards: Int
+        /// Git-Branch (v3), ohne Repo `nil`.
+        public var branch: String? = nil
+        /// Aufgabenliste (v3), z. B. „▰▰▰▱▱▱▱▱▱▱ 3 von 7 · Tests schreiben"; ohne Aufgaben `nil`.
+        public var tasks: String? = nil
 
-        /// Kopfzeile, z. B. „claude-karte – wartet auf dich · 2 offen".
+        /// Kopfzeile, z. B. „claude-karte · main – wartet auf dich · 2 offen".
         public var title: String {
-            "\(project) – \(status)" + (pendingCount > 0 ? " · \(pendingCount) offen" : "")
+            project + (branch.map { " · \($0)" } ?? "") + " – \(status)" + (pendingCount > 0 ? " · \(pendingCount) offen" : "")
         }
     }
 
@@ -62,10 +67,12 @@ public struct MenuModel: Sendable, Equatable {
             result.append(Session(
                 id: sid,
                 project: text(project, 40),
-                status: text(status, 50),
+                status: text(status, 70),
                 pendingCount: items.count,
                 cards: items.prefix(maxCardsPerSession).map { Card(id: $0.id, title: cardTitle($0), isSelected: $0.id == selectedID) },
-                hiddenCards: max(0, items.count - maxCardsPerSession)))
+                hiddenCards: max(0, items.count - maxCardsPerSession),
+                branch: info?.branch.map { text($0, 30) },
+                tasks: info.flatMap { taskLine($0.tasks) }))
         }
         let waiting = !queue.isEmpty || sessions.contains { $0.phase == .waiting }
         return MenuModel(pendingCount: queue.count, isWaiting: waiting, sessions: result, hiddenSessions: hidden)
@@ -88,6 +95,12 @@ public struct MenuModel: Sendable, Equatable {
             let more = card.questions.count > 1 ? " (+\(card.questions.count - 1))" : ""
             return text(agent + "Frage: " + (card.questions.first?.question ?? ""), titleChars) + more
         }
+    }
+
+    /// „▰▰▰▱▱▱▱▱▱▱ 3 von 7 · Tests schreiben".
+    public static func taskLine(_ tasks: TaskProgress) -> String? {
+        guard let bar = tasks.bar, let count = tasks.countText else { return nil }
+        return bar + " " + count + (tasks.current.map { " · " + text($0, 50) } ?? "")
     }
 
     /// Eine Zeile: gesäubert (Steuer-, Richtungs- und unsichtbare Zeichen sichtbar ersetzt) und gekürzt.

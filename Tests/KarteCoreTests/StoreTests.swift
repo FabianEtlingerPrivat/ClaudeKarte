@@ -360,7 +360,7 @@ struct MultiSessionTests {
         store.receiveStatus(hook(.sessionStart, session: "a"))
         #expect(store.sessions["a"]?.statusText == "bereit")
         store.receiveStatus(hook(.preToolUse, session: "a", tool: "Bash", input: bashLS))
-        #expect(store.sessions["a"]?.statusText == "arbeitet · Bash")
+        #expect(store.sessions["a"]?.statusText == "arbeitet · führt `ls -la` aus", "v3: mit Ziel")
         store.receiveStatus(hook(.notification, session: "a", message: "Claude is waiting for your input"))
         #expect(store.sessions["a"]?.statusText == "wartet auf dich")
         #expect(store.sessions["a"]?.detailText == "Claude is waiting for your input")

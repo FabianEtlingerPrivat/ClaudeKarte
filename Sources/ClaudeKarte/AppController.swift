@@ -617,6 +617,7 @@ final class AppController: NSObject {
             row.representedObject = session.id
             row.toolTip = "Fenster dieser Sitzung nach vorn holen"
             menu.addItem(row)
+            if let tasks = session.tasks { info("Aufgaben \(tasks)", indent: 1) }
             for card in session.cards {
                 let item = NSMenuItem(title: card.title, action: #selector(selectCardAction(_:)), keyEquivalent: "")
                 item.target = self
@@ -956,6 +957,10 @@ final class AppController: NSObject {
             store.dismissFinished()
             store.receiveStatus(ev(b.0, b.1, .notification) { $0.message = "Claude is waiting for your input" })
             store.receiveStatus(ev(a.0, a.1, .userPromptSubmit))
+            // v3: Aufgabenliste und Werkzeug-Ziel im Menü.
+            let todos: [JSONValue] = [("Plan lesen", "completed"), ("FocusPolicy mit Tests", "completed"), ("App anbinden", "in_progress"),
+                                      ("Handtest schreiben", "pending")].map { .object(["content": .string($0.0), "status": .string($0.1)]) }
+            store.receiveStatus(ev(a.0, a.1, .postToolUse) { $0.toolName = "TodoWrite"; $0.toolInput = .object(["todos": .array(todos)]) })
             store.receiveStatus(ev(a.0, a.1, .preToolUse) { $0.toolName = "Bash"; $0.toolInput = .object(["command": .string("swift test")]) })
             presentation.showOverview = true
         case "immer-erlauben":

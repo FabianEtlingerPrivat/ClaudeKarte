@@ -10,6 +10,9 @@ public enum HookEvent: String, Sendable, CaseIterable, Codable {
     case sessionStart = "SessionStart"
     case sessionEnd = "SessionEnd"
     case userPromptSubmit = "UserPromptSubmit"
+    /// Aufgabenliste (v3): neue bzw. erledigte Aufgabe.
+    case taskCreated = "TaskCreated"
+    case taskCompleted = "TaskCompleted"
 }
 
 public enum HookInputError: Error, Equatable, Sendable {
@@ -43,6 +46,11 @@ public struct HookInput: Sendable, Equatable {
     public var source: String?
     /// `PermissionRequest`: Claude Codes Vorschläge für „Immer erlauben" (unverändert, nur Arrays).
     public var permissionSuggestions: JSONValue?
+    /// `PostToolUse`: Antwort des Werkzeugs (z. B. die Kennung bei `TaskCreate`).
+    public var toolResponse: JSONValue?
+    /// `TaskCreated` / `TaskCompleted`: Kennung und Titel der Aufgabe.
+    public var taskID: String?
+    public var taskSubject: String?
 
     public init(sessionID: String, event: HookEvent, cwd: String? = nil, transcriptPath: String? = nil,
                 permissionMode: String? = nil, agentID: String? = nil, agentType: String? = nil,
@@ -112,6 +120,10 @@ public struct HookInput: Sendable, Equatable {
         input.source = try optionalString("source")
         // Nur zur Anzeige eines Zusatzknopfs: eine unerwartete Form wird ignoriert, nicht abgewiesen.
         if case .array? = o["permission_suggestions"] { input.permissionSuggestions = o["permission_suggestions"] }
+        // Aufgabenliste: nur Anzeige, darum nachsichtig (unpassende Formen werden ignoriert).
+        input.toolResponse = o["tool_response"]
+        input.taskID = TaskProgress.taskID(o["task_id"])
+        input.taskSubject = (o["task_subject"] ?? o["subject"])?.stringValue
         if let ti = o["tool_input"] {
             guard case .object = ti else { throw .invalidField("tool_input") }
             input.toolInput = ti

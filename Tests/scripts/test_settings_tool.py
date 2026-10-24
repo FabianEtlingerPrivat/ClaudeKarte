@@ -102,8 +102,15 @@ class InstallTests(Base):
         urls = [h["url"] for groups in after["hooks"].values() for g in groups for h in g["hooks"] if h.get("type") == "http"]
         self.assertTrue(all(u.startswith("http://127.0.0.1:53210/hook/") and u.endswith("?t=" + TOKEN) for u in urls))
         events = set(after["hooks"])
-        for e in ["PermissionRequest", "PreToolUse", "PostToolUse", "Notification", "Stop", "SessionStart", "SessionEnd", "UserPromptSubmit"]:
+        for e in ["PermissionRequest", "PreToolUse", "PostToolUse", "Notification", "Stop", "SessionStart", "SessionEnd", "UserPromptSubmit",
+                  "TaskCreated", "TaskCompleted"]:
             self.assertIn(e, events)
+        # v3: die Aufgaben-Hooks melden nur den Status (ohne Matcher, 5 s).
+        for e in ["TaskCreated", "TaskCompleted"]:
+            hook = after["hooks"][e][0]["hooks"][0]
+            self.assertNotIn("matcher", after["hooks"][e][0])
+            self.assertTrue(hook["url"].startswith("http://127.0.0.1:53210/hook/status?t="))
+            self.assertEqual(hook["timeout"], 5)
         ask = [g for g in after["hooks"]["PreToolUse"] if g.get("matcher") == "AskUserQuestion"]
         self.assertEqual(ask[0]["hooks"][0]["timeout"], 590)
         self.assertEqual(after["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 590)

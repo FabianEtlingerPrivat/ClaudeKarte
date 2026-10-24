@@ -28,7 +28,7 @@ struct MenuModelTests {
         #expect(a.cards.map(\.isSelected) == [false, true], "die vorn gezeigte Karte ist markiert")
         #expect(model.sessions[1].title == "zwei – wartet auf dich · 1 offen")
         #expect(model.sessions[1].cards.first?.title == "Datei schreiben: /p/zwei/x.txt")
-        #expect(model.sessions[2].title == "arbeit – arbeitet · Bash", "Status mit Werkzeug, ohne „0 offen\"")
+        #expect(model.sessions[2].title == "arbeit – arbeitet · führt `ls -la` aus", "Status mit Werkzeug und Ziel (v3), ohne „0 offen\"")
         #expect(model.sessions[2].cards.isEmpty)
     }
 
