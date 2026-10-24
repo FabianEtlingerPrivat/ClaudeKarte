@@ -198,7 +198,8 @@ final class AppController: NSObject {
                 NSWorkspace.shared.open(url)
             },
             sendShot: { [weak self] note in self?.sendShot(note: note) },
-            cancelShot: { [weak self] in self?.cancelShot() }
+            cancelShot: { [weak self] in self?.cancelShot() },
+            jump: { [weak self] sid in self?.jump(to: sid) }
         )
         let root = CardRootView(display: { [weak self] in self?.currentDisplay }, ui: ui, interaction: interaction,
                                 presentation: presentation, geometry: geometryModel, actions: actions)
@@ -610,7 +611,12 @@ final class AppController: NSObject {
             info("Keine Sitzungen")
         }
         for session in model.sessions {
-            info(session.title)
+            // Klick auf die Sitzung holt ihr Fenster nach vorn (Terminal-Tab bzw. VS-Code-Fenster).
+            let row = NSMenuItem(title: session.title, action: #selector(jumpAction(_:)), keyEquivalent: "")
+            row.target = self
+            row.representedObject = session.id
+            row.toolTip = "Fenster dieser Sitzung nach vorn holen"
+            menu.addItem(row)
             for card in session.cards {
                 let item = NSMenuItem(title: card.title, action: #selector(selectCardAction(_:)), keyEquivalent: "")
                 item.target = self
@@ -684,6 +690,35 @@ final class AppController: NSObject {
         let item = NSMenuItem(title: "App-Icon", action: nil, keyEquivalent: "")
         item.submenu = sub
         return item
+    }
+
+    // MARK: - Zurückspringen
+
+    @objc private func jumpAction(_ sender: NSMenuItem) {
+        guard let sid = sender.representedObject as? String else { return }
+        jump(to: sid)
+    }
+
+    /// Holt das Fenster der Sitzung nach vorn: Terminal.app per TTY, VS Code per Ordner (`WindowJumper`).
+    func jump(to sessionID: String) {
+        if demoSessions.contains(sessionID) { return }
+        let cwd = store.sessions[sessionID]?.cwd
+        Task {
+            let processes = await WindowJumper.snapshot()
+            let target = JumpPlanner.target(cwd: cwd, processes: processes)
+            switch WindowJumper.perform(target) {
+            case .done:
+                break
+            case .needsAutomation:
+                presentation.notice = Notice(
+                    title: "Recht „Automation → Terminal“ fehlt",
+                    message: "Damit ein Klick den richtigen Terminal-Tab nach vorn holt: Systemeinstellungen → Datenschutz & "
+                        + "Sicherheit → Automation → ClaudeKarte → Terminal einschalten.",
+                    action: NoticeAction(title: "Einstellungen öffnen", url: WindowJumper.automationSettingsURL))
+            case .notFound:
+                NSSound.beep()
+            }
+        }
     }
 
     // MARK: - Bildschirm an Claude

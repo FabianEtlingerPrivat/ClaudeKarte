@@ -98,6 +98,8 @@ struct CardActions {
     /// Bildschirmfoto mit dem Text aus dem Feld schicken bzw. verwerfen.
     var sendShot: (String) -> Void
     var cancelShot: () -> Void
+    /// Fenster der Sitzung nach vorn holen (Klick auf den Projektnamen).
+    var jump: (String) -> Void
 }
 
 /// Geometrie, die die Ansicht braucht.
@@ -208,7 +210,8 @@ struct CardContent: View {
                 CardHeader(project: item.projectName, agent: item.agentType, status: .waiting, ns: ns,
                            pager: total > 1 ? Pager(index: index, total: total,
                                                     previous: { actions.perform(item.id, .previous) },
-                                                    next: { actions.perform(item.id, .next) }) : nil)
+                                                    next: { actions.perform(item.id, .next) }) : nil,
+                           jump: { actions.jump(item.sessionID) })
                 let keys = KeyHints(focused: presentation.keyboardFocus, hotKey: presentation.hotKeyDisplay, canPage: total > 1)
                 switch item.kind {
                 case .permission(let card):
@@ -260,15 +263,14 @@ struct CardHeader: View {
     let status: StatusTone
     let ns: Namespace.ID
     var pager: Pager?
+    /// Klick auf den Projektnamen holt das Fenster der Sitzung nach vorn (v3).
+    var jump: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 7) {
             Circle().fill(status.color).frame(width: 7, height: 7)
                 .matchedGeometryEffect(id: "status-dot", in: ns)
-            Text(project)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
-                .lineLimit(1)
+            ProjectLink(project: project, jump: jump)
                 .matchedGeometryEffect(id: "project", in: ns)
             if let agent {
                 Text("· \(agent)")
@@ -303,6 +305,29 @@ struct CardHeader: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .help(help)
+    }
+}
+
+/// Projektname; mit `jump` ein Knopf, der das Fenster der Sitzung nach vorn holt (entscheidet nie etwas).
+struct ProjectLink: View {
+    let project: String
+    var jump: (() -> Void)?
+    @State private var hover = false
+
+    var body: some View {
+        let label = Text(project)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white.opacity(hover ? 1 : 0.85))
+            .underline(hover && jump != nil)
+            .lineLimit(1)
+        if let jump {
+            Button(action: jump) { label }
+                .buttonStyle(.plain)
+                .onHover { hover = $0 }
+                .help("Fenster dieser Sitzung nach vorn holen")
+        } else {
+            label
+        }
     }
 }
 
@@ -1053,10 +1078,7 @@ struct FinishedView: View {
                 Text("Fertig")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(StatusTone.done.color)
-                Text(card.projectName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1)
+                ProjectLink(project: card.projectName, jump: { actions.jump(card.sessionID) })
                     .matchedGeometryEffect(id: "project", in: ns)
                 Spacer()
                 Button { actions.dismissFinished() } label: {

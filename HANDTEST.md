@@ -215,3 +215,16 @@ Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Cod
 - [ ] Ein Link im Plan (`[x](https://example.com)`) ist nur Text, ein Klick öffnet nichts
 - [ ] Menü zeigt die Karte als „Plan: <erste Überschrift>“
 - [ ] VS-Code-Panel im Plan-Modus: Kommt die Plan-Karte, und verschwindet sie, wenn man im Panel entscheidet?
+
+### 17. Zurückspringen (E)
+
+- [ ] Zwei Terminal.app-Fenster mit je einem Tab mit `claude` in verschiedenen Projekten, plus ein dritter Tab. Freigabe in Projekt 1 auslösen, in ein anderes Fenster wechseln, auf der Karte auf den **Projektnamen** klicken: Erster Klick fragt nach dem Recht „ClaudeKarte möchte Terminal steuern“ → *Erlauben*. Danach kommt genau der Tab mit der Sitzung nach vorn
+- [ ] Ohne das Recht (abgelehnt): Hinweiskarte „Recht „Automation → Terminal“ fehlt“ mit *Einstellungen öffnen*
+- [ ] Menü: Klick auf die Zeile „<Projekt> – <Status>“ holt ebenfalls den richtigen Tab
+- [ ] Fertig-Karte: Klick auf den Projektnamen springt genauso
+- [ ] VS Code mit zwei Fenstern (zwei Ordner), Claude im Panel des einen: Klick holt das richtige VS-Code-Fenster nach vorn. Notieren: Öffnet sich dabei ein **neues** Fenster, wenn Claude in einem Unterordner des offenen Ordners läuft?
+- [ ] **Zu prüfen laut Plan:** Lässt sich das Claude-Panel gezielt öffnen (URI `vscode://anthropic.claude-code/…`)? Bisher holt der Klick nur das Fenster
+- [ ] Claude in VS Codes eingebautem Terminal: Klick holt das VS-Code-Fenster
+- [ ] Zwei Sitzungen im selben Ordner: Klick holt nur die App nach vorn (kein falscher Tab)
+- [ ] Sitzung in tmux oder iTerm: Klick tut nichts außer einem Warnton
+- [ ] Klick auf den Projektnamen entscheidet **nichts**, die Karte bleibt offen; Tippen landet danach im geholten Fenster

@@ -28,5 +28,7 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>ClaudeKarte holt den Terminal-Tab einer Claude-Sitzung nach vorn, wenn du auf ihren Projektnamen klickst.</string>
 </dict>
 </plist>
