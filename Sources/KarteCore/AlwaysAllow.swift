@@ -21,18 +21,31 @@ public struct AlwaysAllowOffer: Sendable, Equatable {
     public static let fileName = ".claude/settings.local.json"
     static let maxRules = 4
     static let maxRuleLength = 200
+    /// Nur diese Felder; eine Suggestion mit weiteren Feldern könnte mehr tun, als die Karte zeigt.
+    static let suggestionKeys: Set<String> = ["type", "rules", "behavior", "destination"]
+    static let ruleKeys: Set<String> = ["toolName", "ruleContent"]
+    /// Präfix-Regeln (`…:*`) für diese Befehle erlauben praktisch alles (Shells, Interpreter, Rechte, Umwege).
+    static let broadCommands: Set<String> = [
+        "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "python", "python3", "node", "deno", "bun", "ruby",
+        "perl", "php", "lua", "osascript", "eval", "exec", "env", "xargs", "sudo", "doas", "su", "nohup", "time",
+        "nice", "command", "builtin", "npx", "bunx", "pnpx", "source", ".",
+    ]
+    /// Als einzelnes Wort mit `:*` zu weit (z. B. `git:*` schließt `git push --force` ein).
+    static let broadAlone: Set<String> = ["git", "curl", "wget", "rm", "chmod", "chown", "dd", "ssh", "scp", "rsync", "mv", "cp"]
 
     /// Erste passende Suggestion für die Karte, sonst `nil` (dann gibt es den Knopf nicht).
     public static func make(suggestions: JSONValue?, card: PermissionCard) -> AlwaysAllowOffer? {
         guard !card.requiresHold, let list = suggestions?.arrayValue else { return nil }
         for suggestion in list.prefix(16) {
-            guard suggestion["type"]?.stringValue == "addRules",
+            guard let keys = suggestion.objectValue?.keys, Set(keys).isSubset(of: suggestionKeys),
+                  suggestion["type"]?.stringValue == "addRules",
                   suggestion["behavior"]?.stringValue == "allow",
                   suggestion["destination"]?.stringValue == destination,
                   let rules = suggestion["rules"]?.arrayValue, (1...maxRules).contains(rules.count) else { continue }
             var texts: [String] = []
             for rule in rules {
-                guard let tool = rule["toolName"]?.stringValue, tool == card.toolName else { break }
+                guard let ruleKeys = rule.objectValue?.keys, Set(ruleKeys).isSubset(of: Self.ruleKeys),
+                      let tool = rule["toolName"]?.stringValue, tool == card.toolName else { break }
                 let content: String?
                 switch rule["ruleContent"] {
                 case nil, .null?: content = nil
@@ -63,8 +76,14 @@ public struct AlwaysAllowOffer: Sendable, Equatable {
         case "Bash":
             // `git status:*` erlaubt alles, was so beginnt; geprüft wird der feste Teil.
             var command = content
-            if command.hasSuffix(":*") { command.removeLast(2) }
+            let prefix = command.hasSuffix(":*")
+            if prefix { command.removeLast(2) }
             guard !command.contains("*"), !command.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+            if prefix {
+                let words = DangerDetector.segments(of: command).first ?? []
+                guard DangerDetector.segments(of: command).count == 1, let first = words.first.map(DangerDetector.baseName) else { return false }
+                if broadCommands.contains(first) || (words.count == 1 && broadAlone.contains(first)) { return false }
+            }
             return DangerDetector.assess(command: command) == nil
         case "Write", "Edit", "MultiEdit", "NotebookEdit", "Read":
             return isSafePathRule(content)

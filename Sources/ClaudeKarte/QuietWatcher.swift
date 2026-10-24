@@ -12,7 +12,8 @@ enum QuietWatcher {
     /// Fragt einmal nach dem Recht „Fokus-Status". Apple gibt den Status nur Apps mit der Berechtigung
     /// „Communication Notifications"; eine ad hoc signierte App bekommt ihn darum womöglich nie (dann `false`).
     static func requestFocusAuthorization() {
-        INFocusStatusCenter.default.requestAuthorization { _ in }
+        // @Sendable: die Antwort kommt nicht auf dem Main Thread (sonst prüft Swift 6 die Isolation und bricht ab).
+        INFocusStatusCenter.default.requestAuthorization { @Sendable _ in }
     }
 
     static var isFocusActive: Bool {

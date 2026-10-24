@@ -69,12 +69,29 @@ struct AlwaysAllowTests {
         #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git status\n:*"}],"behavior":"allow","destination":"localSettings"}]"#,
         // eine gute und eine schlechte Regel: nie halb
         #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git status:*"},{"toolName":"Bash","ruleContent":"sudo:*"}],"behavior":"allow","destination":"localSettings"}]"#,
+        // unbekannte Felder in der Suggestion oder Regel: könnte mehr tun, als die Karte zeigt
+        #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git status:*"}],"behavior":"allow","destination":"localSettings","mode":"bypassPermissions"}]"#,
+        #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git status:*","extra":1}],"behavior":"allow","destination":"localSettings"}]"#,
+        // zu weite Präfix-Regeln: Shells, Interpreter, Umwege, einzelne mächtige Befehle
+        #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"python3:*"}],"behavior":"allow","destination":"localSettings"}]"#,
+        #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"bash -c:*"}],"behavior":"allow","destination":"localSettings"}]"#,
+        #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"/usr/bin/env node:*"}],"behavior":"allow","destination":"localSettings"}]"#,
+        #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git:*"}],"behavior":"allow","destination":"localSettings"}]"#,
+        #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npx:*"}],"behavior":"allow","destination":"localSettings"}]"#,
+        #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git status && rm x:*"}],"behavior":"allow","destination":"localSettings"}]"#,
         // leer, kein Array
         #"[]"#,
         #"[{"type":"addRules","rules":[],"behavior":"allow","destination":"localSettings"}]"#,
     ])
     func noOfferForUnsuitableSuggestions(_ json: String) {
         #expect(card("git status", json).alwaysAllow == nil, "\(json)")
+    }
+
+    @Test func narrowPrefixRulesAreFine() throws {
+        for rule in ["npm run test:*", "swift test:*", "git log:*", "ls:*"] {
+            let json = #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"\#(rule)"}],"behavior":"allow","destination":"localSettings"}]"#
+            #expect(card("git status", json).alwaysAllow?.rules == ["Bash(\(rule))"], "\(rule)")
+        }
     }
 
     @Test func picksFirstSuitableSuggestion() throws {

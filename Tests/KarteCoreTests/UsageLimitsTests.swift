@@ -2,10 +2,10 @@ import Foundation
 import Testing
 @testable import KarteCore
 
-/// Statuszeilen-JSON wie in der Statusline-Doku (gekürzt; Felder außerhalb von `rate_limits` werden verworfen).
+/// Statuszeilen-JSON wie in der Statusline-Doku (`resets_at` in Unix-Sekunden; Felder außerhalb von `rate_limits` werden verworfen).
 let statusLineJSON = """
 {"session_id":"s1","model":{"id":"claude-opus","display_name":"Opus"},"workspace":{"current_dir":"/p/karte"},
- "rate_limits":{"five_hour":{"used_percentage":63.4,"resets_at":"2026-10-24T16:40:00Z"},
+ "rate_limits":{"five_hour":{"used_percentage":63.4,"resets_at":1792860000},
                 "seven_day":{"used_percentage":41,"resets_at":1793084400}}}
 """
 

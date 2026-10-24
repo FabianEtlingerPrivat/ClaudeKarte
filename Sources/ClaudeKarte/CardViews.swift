@@ -174,7 +174,7 @@ struct CardRootView: View {
                 shape.stroke(StatusTone.waiting.color, lineWidth: 3)
             }
         }
-        .animation(presentation.reduceMotion ? nil : .easeInOut(duration: 0.3), value: presentation.pulse)
+        .animation(presentation.reduceMotion ? nil : Animation.easeInOut(duration: 0.3), value: presentation.pulse)
         .clipShape(CardShape(ear: expanded ? Layout.earRadius : 0, bottom: expanded ? Layout.bottomRadius : 8))
         .opacity(expanded || geometry.hasNotch ? 1 : 0)
         .onHover { ui.isHovering = $0 }
@@ -858,27 +858,29 @@ struct PlanBlocksView: View {
             }
             .padding(.leading, CGFloat(depth) * 16)
         case .code(_, let text):
-            ScrollView(.horizontal) {
-                Text(text)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .fixedSize()
-                    .padding(8)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.07)))
+            // Umbrechen statt waagerecht rollen: nichts darf rechts unbemerkt außer Sicht liegen.
+            Text(text)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.07)))
         case .table(let header, let rows):
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                 GridRow {
                     ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
                         Text(Self.inline(cell)).font(.system(size: 11.5, weight: .semibold))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Divider().gridCellUnsizedAxes(.horizontal)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            // Zellen umbrechen, nie mit „…" kürzen.
                             Text(Self.inline(cell)).font(.system(size: 11.5))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
