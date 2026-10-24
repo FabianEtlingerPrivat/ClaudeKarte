@@ -86,4 +86,4 @@ Vor v3 liefen in diesem Abbild 158 Tests grün, danach 261. Unterschiede zwische
 
 ## Push
 
-Der Branch `v3` liegt lokal mit allen Commits. **Gepusht werden konnte er nicht:** Das Repo in dieser Sitzung hat keinen Remote (`git remote -v` ist leer), und das GitHub-Token der Umgebung ist ungültig. Zum Pushen auf dem Mac: `git remote add origin <URL>` (falls nötig) und `git push -u origin v3`.
+Der Branch `v3` liegt auf GitHub: `FabianEtlinger/claude-karte`, Branch `v3` (abgezweigt von `main` bei `c2826ed`). Einen Pull Request gibt es noch nicht.
