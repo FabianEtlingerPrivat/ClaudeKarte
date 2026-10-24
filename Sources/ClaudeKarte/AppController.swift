@@ -786,6 +786,7 @@ final class AppController: NSObject {
         ("freigabe-stoppen", "Demo Freigabe mit Stoppen und Tastatur"),
         ("blaettern", "Demo Blättern (3 Projekte)"),
         ("bildschirm", "Demo Bildschirm an Claude"),
+        ("immer-erlauben", "Demo Immer erlauben (Projekt)"),
     ]
 
     @objc private func demoAction(_ sender: NSMenuItem) {
@@ -915,6 +916,12 @@ final class AppController: NSObject {
             store.receiveStatus(ev(a.0, a.1, .userPromptSubmit))
             store.receiveStatus(ev(a.0, a.1, .preToolUse) { $0.toolName = "Bash"; $0.toolInput = .object(["command": .string("swift test")]) })
             presentation.showOverview = true
+        case "immer-erlauben":
+            var h = input(.permissionRequest, tool: "Bash", json: #"{"command":"git status","description":"Stand des Repos zeigen"}"#)
+            let suggestion = #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git status:*"}],"behavior":"allow","destination":"localSettings"}]"#
+            h.permissionSuggestions = try? JSONDecoder().decode(JSONValue.self, from: Data(suggestion.utf8))
+            store.receivePermission(h, sink: discard)
+            _ = frontDemoCard(sid)
         case "bildschirm":
             store.receiveStatus(input(.sessionStart))
             presentation.shot = ShotDraft(url: shots.directory.appendingPathComponent(shots.fileName(for: Date())), sessionID: sid,

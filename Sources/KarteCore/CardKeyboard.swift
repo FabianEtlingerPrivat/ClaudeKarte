@@ -3,10 +3,11 @@ import Foundation
 /// Bedienzustand einer offenen Karte (Auswahl, eigener Text, Tastatur-Auswahl) und die
 /// Tastatur-Logik als reine Zustandsmaschine. Bedienung wie in Claude Code:
 ///
-/// - Freigabe: ↑↓ wählt Erlauben / Ablehnen / Stoppen / Im Terminal, Enter bestätigt.
+/// - Freigabe: ↑↓ wählt Erlauben / (Immer erlauben) / Ablehnen / Stoppen / Im Terminal, Enter bestätigt.
 ///   Vorauswahl ist Ablehnen. Muss gehalten werden (`mustHold`), erlaubt erst das Loslassen von
 ///   Enter nach mindestens 1,2 s Halten (gemessen mit den Zeitstempeln der Tastenereignisse).
-///   Kommt kein Loslassen an (Fokuswechsel, Taste mit ⌘), wird nie erlaubt.
+///   Kommt kein Loslassen an (Fokuswechsel, Taste mit ⌘), wird nie erlaubt. „Immer erlauben"
+///   (v3) gibt es nur, wenn die Karte es anbietet, und es verlangt immer Halten.
 /// - Frage: ↑↓ wählt die Zeile, 1–4 wählt direkt, Leertaste schaltet bei Mehrfachauswahl um,
 ///   Enter sendet; die letzte Zeile „Eigene Antwort …" öffnet das Textfeld.
 /// - Esc bricht ab (Frage: abbrechen und anhalten, Freigabe: stoppen), ← → blättert.
@@ -37,9 +38,9 @@ public struct CardKeyboard: Sendable, Equatable {
         }
     }
 
-    /// Wahl bei Freigaben, in der Reihenfolge von ↑↓.
+    /// Wahl bei Freigaben, in der Reihenfolge von ↑↓ (`alwaysAllow` nur, wenn angeboten).
     public enum Choice: Int, Sendable, CaseIterable {
-        case allow, deny, stop, terminal
+        case allow, alwaysAllow, deny, stop, terminal
     }
 
     /// Was nach einer Taste passieren soll.
@@ -56,14 +57,14 @@ public struct CardKeyboard: Sendable, Equatable {
         /// Lange genug gehalten: Loslassen erlaubt jetzt.
         case holdReady
         // Entscheidungen und Blättern (führt die App bzw. `CardInteraction` aus):
-        case allow, deny, stop, terminal, cancel
+        case allow, alwaysAllow, deny, stop, terminal, cancel
         case answer([String: String])
         case previous, next
 
         /// Beantwortet die Karte.
         public var isDecision: Bool {
             switch self {
-            case .allow, .deny, .stop, .terminal, .cancel, .answer: true
+            case .allow, .alwaysAllow, .deny, .stop, .terminal, .cancel, .answer: true
             default: false
             }
         }
@@ -83,6 +84,7 @@ public struct CardKeyboard: Sendable, Equatable {
             case .holdCancelled: "holdCancelled"
             case .holdReady: "holdReady"
             case .allow: "allow"
+            case .alwaysAllow: "alwaysAllow"
             case .deny: "deny"
             case .stop: "stop"
             case .terminal: "terminal"
@@ -109,6 +111,8 @@ public struct CardKeyboard: Sendable, Equatable {
     public private(set) var answers: [String: String] = [:]
     /// Seit wann Enter auf „Erlauben" gehalten wird (Zeit des Tastenereignisses).
     public private(set) var holdStartedAt: Date?
+    /// Was das Halten erlaubt: `.allow` oder `.alwaysAllow`.
+    public private(set) var holdChoice: Choice = .allow
     /// Lange genug gehalten (nur Anzeige; erlaubt wird erst beim Loslassen).
     public private(set) var holdReady = false
     /// Wann zur aktuellen Frage gewechselt wurde (Sperre wie beim Kartenwechsel).
@@ -124,6 +128,14 @@ public struct CardKeyboard: Sendable, Equatable {
 
     /// Erlauben verlangt Gedrückthalten (Gefahr, lang, gekürzt oder gemessen zu hoch).
     public func mustHold(_ card: PermissionCard) -> Bool { card.requiresHold || measuredOverflow }
+
+    /// „Immer erlauben" wird angeboten: eine passende Regel von Claude Code und nichts, was Halten verlangt.
+    public func offersAlwaysAllow(_ card: PermissionCard) -> Bool { card.alwaysAllow != nil && !mustHold(card) }
+
+    /// Die Zeilen der Freigabe-Auswahl in der Reihenfolge von ↑↓.
+    public func choices(for card: PermissionCard) -> [Choice] {
+        offersAlwaysAllow(card) ? [.allow, .alwaysAllow, .deny, .stop, .terminal] : [.allow, .deny, .stop, .terminal]
+    }
 
     func isLocked(shownAt: Date, now: Date) -> Bool {
         now < max(shownAt, pageShownAt).addingTimeInterval(Self.lockDuration)
@@ -146,7 +158,8 @@ public struct CardKeyboard: Sendable, Equatable {
         holdStartedAt = nil
         holdReady = false
         // Nur ein Halten, das auf dieser Karte (seit sie vorn steht) begonnen hat.
-        return start >= shownAt && now.timeIntervalSince(start) >= Self.holdDuration ? .allow : .holdCancelled
+        guard start >= shownAt && now.timeIntervalSince(start) >= Self.holdDuration else { return .holdCancelled }
+        return holdChoice == .alwaysAllow ? .alwaysAllow : .allow
     }
 
     /// Zeitgeber während des Haltens: zeigt nach 1,2 s an, dass Loslassen erlaubt. Erlaubt nie selbst.
@@ -182,11 +195,19 @@ public struct CardKeyboard: Sendable, Equatable {
             cancelHold()
             return .holdCancelled
         }
+        let rows = choices(for: card)
+        // „Immer erlauben" ist inzwischen weggefallen (z. B. gemessen zu hoch): zurück zur Vorauswahl.
+        // Ein Enter darauf entscheidet dann nichts, es zeigt nur die neue Markierung.
+        if !rows.contains(choice) {
+            choice = .deny
+            if key == .enter { return .moved }
+        }
         switch key {
         case .up, .down:
-            let next = min(max(choice.rawValue + (key == .up ? -1 : 1), 0), Choice.allCases.count - 1)
-            guard next != choice.rawValue else { return .ignored }
-            choice = Choice(rawValue: next)!
+            let index = rows.firstIndex(of: choice) ?? 0
+            let next = min(max(index + (key == .up ? -1 : 1), 0), rows.count - 1)
+            guard next != index else { return .ignored }
+            choice = rows[next]
             return .moved
         case .left, .right:
             return isRepeat ? .ignored : (key == .left ? .previous : .next)
@@ -197,6 +218,12 @@ public struct CardKeyboard: Sendable, Equatable {
             case .allow:
                 guard mustHold(card) else { return .allow }
                 holdStartedAt = now
+                holdChoice = .allow
+                return .holdStarted
+            case .alwaysAllow:
+                // Dauerhaft: immer nur per Halten.
+                holdStartedAt = now
+                holdChoice = .alwaysAllow
                 return .holdStarted
             case .deny: return .deny
             case .stop: return .stop

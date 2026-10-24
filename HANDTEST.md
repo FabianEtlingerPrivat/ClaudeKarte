@@ -192,3 +192,14 @@ Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Cod
 - [ ] **Zu prüfen laut Plan:** Läuft der Mod `karte-send` in der VS-Code-Erweiterung? (Fertig-Karte einer Panel-Sitzung zeigt das Antwortfeld = ja.) Ergebnis hier notieren
 - [ ] Aufräumen: Eine Datei auf alt setzen (`touch -t 202601010000 ~/.claudekarte/shots/<Datei>`), App neu starten: Die Datei ist weg, neuere bleiben
 - [ ] Menü → Demo → *Demo Bildschirm an Claude*: Feld ohne Vorschau, Enter schließt es, nichts wird geschickt
+
+### 15. Immer erlauben (Projekt) (D)
+
+- [ ] Menü → Demo → *Demo Immer erlauben (Projekt)*: Unter dem Befehl steht „Dauerhaft in .claude/settings.local.json:“ und wörtlich `Bash(git status:*)`, daneben der rote Halte-Knopf *Immer erlauben*. Kurzer Klick tut nichts, 1,2 s Halten entscheidet
+- [ ] Tastatur (⌃⌥Leertaste): Vorauswahl *Ablehnen*, ↑ markiert *Immer erlauben*, nochmals ↑ *Erlauben*. ↓ von *Ablehnen* läuft nie dorthin. Enter auf *Immer erlauben* kurz: nichts; 1,2 s halten, loslassen: entschieden
+- [ ] Echte Sitzung im Terminal in einem Git-Projekt: „führe `git status` aus“. Erscheint der Knopf? (Nur, wenn Claude Code eine `localSettings`-Regel vorschlägt; wenn nicht: hier notieren, welche `permission_suggestions` kamen, z. B. mit `--debug`)
+- [ ] *Immer erlauben* halten: Der Befehl läuft, danach steht genau die angezeigte Regel in `<Projekt>/.claude/settings.local.json` unter `permissions.allow`
+- [ ] Dasselbe nochmal fragen lassen: Es erscheint **keine** Karte mehr, Claude Code fragt auch selbst nicht
+- [ ] Gefährlicher Befehl (`rm -rf /tmp/karte-leer`), langer Befehl (Demo „langer Befehl“): **kein** Knopf *Immer erlauben*
+- [ ] Rückgängig: Regel aus `.claude/settings.local.json` löschen, dann fragt Claude Code wieder
+- [ ] VS-Code-Panel: Gibt es dort auch Vorschläge (Knopf sichtbar)? Notieren

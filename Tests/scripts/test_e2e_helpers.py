@@ -2,8 +2,10 @@
 
 import json
 import os
+import shutil
 import sys
 import unittest
+import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -39,6 +41,28 @@ class ParseStreamTests(unittest.TestCase):
         self.assertEqual(e2e.tool_uses_after(uses, "AskUserQuestion"), [("Bash", {"command": "touch x"})])
         self.assertEqual(e2e.tool_uses_after(uses[:1], "AskUserQuestion"), [], "nichts danach = Zug beendet")
         self.assertIsNone(e2e.tool_uses_after([], "AskUserQuestion"), "ohne Frage kein Beleg")
+
+
+class LocalRulesTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = os.path.join(ROOT, ".work", "tests-py", uuid.uuid4().hex)
+        os.makedirs(os.path.join(self.dir, ".claude"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def write(self, text):
+        with open(os.path.join(self.dir, ".claude", "settings.local.json"), "w") as f:
+            f.write(text)
+
+    def test_reads_allow_rules(self):
+        self.write(json.dumps({"permissions": {"allow": ["Bash(git status:*)", 3], "deny": ["Bash(rm:*)"]}}))
+        self.assertEqual(e2e.local_allow_rules(self.dir), ["Bash(git status:*)"])
+
+    def test_missing_or_broken_file_is_empty(self):
+        self.assertEqual(e2e.local_allow_rules(self.dir), [])
+        self.write("kein json")
+        self.assertEqual(e2e.local_allow_rules(self.dir), [])
+        self.write(json.dumps({"permissions": {"allow": "Bash"}}))
+        self.assertEqual(e2e.local_allow_rules(self.dir), [])
 
 
 if __name__ == "__main__":

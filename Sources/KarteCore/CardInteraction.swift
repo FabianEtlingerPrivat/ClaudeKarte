@@ -73,6 +73,7 @@ public final class CardInteraction {
         let done: Bool
         switch command {
         case .allow: done = store.allow(id)
+        case .alwaysAllow: done = store.allowAlways(id)
         case .deny: done = store.deny(id)
         case .stop: done = store.denyAndStop(id)
         case .terminal: done = store.passThrough(id)

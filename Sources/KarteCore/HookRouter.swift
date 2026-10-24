@@ -112,6 +112,7 @@ enum TestAPI {
                 o["tool"] = .string(card.toolName)
                 o["summary"] = .string(card.summary)
                 o["danger"] = card.danger.map(JSONValue.string) ?? .null
+                o["always_allow"] = card.alwaysAllow.map { .array($0.rules.map(JSONValue.string)) } ?? .null
             case .question(let card):
                 o["kind"] = .string("question")
                 o["questions"] = .array(card.questions.map { q in
@@ -129,6 +130,7 @@ enum TestAPI {
             let text: String
             switch entry.resolution {
             case .allowed: text = "allowed"
+            case .allowedAlways: text = "allowedAlways"
             case .denied: text = "denied"
             case .answered: text = "answered"
             case .cancelled: text = "cancelled"
@@ -161,6 +163,7 @@ enum TestAPI {
         let ok: Bool
         switch action {
         case "allow": ok = store.allow(id)
+        case "allow-always": ok = store.allowAlways(id)
         case "deny": ok = store.deny(id)
         case "terminal": ok = store.passThrough(id)
         case "select": ok = store.select(id)

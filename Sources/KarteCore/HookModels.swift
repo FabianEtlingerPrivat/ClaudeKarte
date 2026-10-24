@@ -41,6 +41,8 @@ public struct HookInput: Sendable, Equatable {
     public var prompt: String?
     public var reason: String?
     public var source: String?
+    /// `PermissionRequest`: Claude Codes Vorschläge für „Immer erlauben" (unverändert, nur Arrays).
+    public var permissionSuggestions: JSONValue?
 
     public init(sessionID: String, event: HookEvent, cwd: String? = nil, transcriptPath: String? = nil,
                 permissionMode: String? = nil, agentID: String? = nil, agentType: String? = nil,
@@ -108,6 +110,8 @@ public struct HookInput: Sendable, Equatable {
         input.prompt = try optionalString("prompt")
         input.reason = try optionalString("reason")
         input.source = try optionalString("source")
+        // Nur zur Anzeige eines Zusatzknopfs: eine unerwartete Form wird ignoriert, nicht abgewiesen.
+        if case .array? = o["permission_suggestions"] { input.permissionSuggestions = o["permission_suggestions"] }
         if let ti = o["tool_input"] {
             guard case .object = ti else { throw .invalidField("tool_input") }
             input.toolInput = ti
@@ -176,6 +180,15 @@ public enum HookReply {
         encode(["hookSpecificOutput": .object([
             "hookEventName": .string("PermissionRequest"),
             "decision": .object(["behavior": .string("allow")]),
+        ])])
+    }
+
+    /// „Immer erlauben (Projekt)": erlauben und Claude Codes eigene Suggestion unverändert als
+    /// `updatedPermissions` zurückgeben (Claude Code schreibt die Regel dann selbst in `.claude/settings.local.json`).
+    public static func permissionAllowAlways(suggestion: JSONValue) -> Data {
+        encode(["hookSpecificOutput": .object([
+            "hookEventName": .string("PermissionRequest"),
+            "decision": .object(["behavior": .string("allow"), "updatedPermissions": .array([suggestion])]),
         ])])
     }
 

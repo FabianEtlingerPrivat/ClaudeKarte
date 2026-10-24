@@ -76,10 +76,13 @@ public struct PermissionCard: Sendable, Equatable {
     public var previewIsLong: Bool
     /// Grund, falls der Befehl oder das Ziel gefährlich ist.
     public var danger: String?
+    /// „Immer erlauben (Projekt)" mit der Regel, die Claude Code vorschlägt (nur bei harmlosen, kurzen Befehlen).
+    public var alwaysAllow: AlwaysAllowOffer?
 
     public init(toolName: String, title: String, summary: String, hiddenCharacters: Int = 0, isLong: Bool = false,
                 detail: String? = nil, preview: String? = nil, previewInfo: String? = nil, previewIsDecisive: Bool = false,
-                previewHiddenCharacters: Int = 0, previewIsLong: Bool = false, danger: String? = nil) {
+                previewHiddenCharacters: Int = 0, previewIsLong: Bool = false, danger: String? = nil,
+                alwaysAllow: AlwaysAllowOffer? = nil) {
         self.toolName = toolName
         self.title = title
         self.summary = summary
@@ -92,6 +95,7 @@ public struct PermissionCard: Sendable, Equatable {
         self.previewHiddenCharacters = previewHiddenCharacters
         self.previewIsLong = previewIsLong
         self.danger = danger
+        self.alwaysAllow = alwaysAllow
     }
 
     /// Erlauben nur per Gedrückthalten: bei Gefahr oder wenn nicht alles auf einen Blick sichtbar ist.
@@ -99,7 +103,8 @@ public struct PermissionCard: Sendable, Equatable {
         danger != nil || isLong || hiddenCharacters > 0 || (previewIsDecisive && (previewHiddenCharacters > 0 || previewIsLong))
     }
 
-    public static func make(toolName: String, toolInput: JSONValue?, cwd: String? = nil) -> PermissionCard {
+    public static func make(toolName: String, toolInput: JSONValue?, cwd: String? = nil,
+                            permissionSuggestions: JSONValue? = nil) -> PermissionCard {
         let input = toolInput
         func s(_ key: String) -> String? { input?[key]?.stringValue }
         let title: String
@@ -166,7 +171,7 @@ public struct PermissionCard: Sendable, Equatable {
             let lines = content.split(separator: "\n", omittingEmptySubsequences: false).count
             previewInfo = "\(lines) Zeile\(lines == 1 ? "" : "n"), \(content.count) Zeichen"
         }
-        return PermissionCard(
+        var card = PermissionCard(
             toolName: toolName,
             title: title,
             summary: main.text,
@@ -180,6 +185,8 @@ public struct PermissionCard: Sendable, Equatable {
             previewIsLong: previewLong,
             danger: DangerDetector.assess(toolName: toolName, toolInput: input, cwd: cwd)
         )
+        card.alwaysAllow = AlwaysAllowOffer.make(suggestions: permissionSuggestions, card: card)
+        return card
     }
 }
 
@@ -218,6 +225,8 @@ public struct FinishedCard: Sendable, Equatable, Identifiable {
 /// Wie ein offener Eintrag erledigt wurde.
 public enum Resolution: Sendable, Equatable {
     case allowed
+    /// Erlaubt und Claude Codes Regel dauerhaft ins Projekt übernommen (`updatedPermissions`).
+    case allowedAlways
     case denied
     case answered([String: String])
     /// Frage abgebrochen: abgelehnt und Claude angehalten.
@@ -338,7 +347,8 @@ public final class KarteStore {
             sink.send(.json(HookReply.passThrough))
             return
         }
-        let card = PermissionCard.make(toolName: tool, toolInput: input.toolInput, cwd: input.cwd)
+        let card = PermissionCard.make(toolName: tool, toolInput: input.toolInput, cwd: input.cwd,
+                                       permissionSuggestions: input.permissionSuggestions)
         enqueue(input, kind: .permission(card), sink: sink)
     }
 
@@ -401,6 +411,13 @@ public final class KarteStore {
     public func allow(_ id: UUID) -> Bool {
         guard let item = item(id), case .permission = item.kind else { return false }
         return resolve(id, .allowed, body: HookReply.permissionAllow())
+    }
+
+    /// „Immer erlauben (Projekt)": nur mit einer Regel, die Claude Code selbst vorgeschlagen hat.
+    @discardableResult
+    public func allowAlways(_ id: UUID) -> Bool {
+        guard let item = item(id), case .permission(let card) = item.kind, let offer = card.alwaysAllow else { return false }
+        return resolve(id, .allowedAlways, body: HookReply.permissionAllowAlways(suggestion: offer.suggestion))
     }
 
     @discardableResult
@@ -621,7 +638,7 @@ public final class KarteStore {
         if recentResolutions.count > 50 { recentResolutions.removeFirst(recentResolutions.count - 50) }
         if !hasPending(sessionID: item.sessionID), sessions[item.sessionID]?.phase == .waiting {
             switch resolution {
-            case .allowed, .answered: sessions[item.sessionID]?.phase = .working
+            case .allowed, .allowedAlways, .answered: sessions[item.sessionID]?.phase = .working
             // Claude hält an; ein Stop-Hook kommt danach nicht mehr.
             case .cancelled, .stopped: sessions[item.sessionID]?.phase = .idle
             default: break

@@ -21,6 +21,9 @@ Geprüft wird:
  10. Blättern -> die zweite offene Karte wird zuerst beantwortet, jede Antwort in der richtigen Sitzung
  11. Tastatur über die Test-Aktion `key` (dieselbe Logik wie die echte Tastatur):
      ↓ ↓ Enter = dritte Option, Ziffer 2, Enter bei Freigabe lehnt ab, ↑ Enter erlaubt, Esc bricht ab
+  v3:
+ 12. Immer erlauben (Projekt) -> genau die vorgeschlagene Regel steht in .claude/settings.local.json,
+     derselbe Befehl fragt nicht mehr; ein gefährlicher Befehl bietet den Knopf nicht an
 
 Benutzt nur die Standardbibliothek. Aufruf: scripts/e2e.py [--model haiku]
 Nebenwirkung: `claude -p` spricht wie immer mit der Anthropic-API (kostet Kontingent).
@@ -134,10 +137,10 @@ def write_settings(token, path):
     return path
 
 
-def run_claude(prompt, cwd, settings_path, model, extra=None, timeout=300):
+def run_claude(prompt, cwd, settings_path, model, extra=None, timeout=300, sources="project"):
     cmd = ["claude", "-p", prompt,
            "--model", model,
-           "--setting-sources", "project",
+           "--setting-sources", sources,
            "--no-session-persistence",
            "--strict-mcp-config",
            "--disable-slash-commands",
@@ -674,6 +677,68 @@ def key_ask_case(app, settings, model, keys, expected, title):
           f"Tasten {' '.join(keys)} -> Claude meldet {got!r} (erwartet {expected!r})")
 
 
+def local_allow_rules(project):
+    """Regeln unter permissions.allow in <Projekt>/.claude/settings.local.json (leer, wenn es die Datei nicht gibt)."""
+    try:
+        with open(os.path.join(project, ".claude", "settings.local.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    allow = data.get("permissions", {}).get("allow", []) if isinstance(data, dict) else []
+    return [r for r in allow if isinstance(r, str)] if isinstance(allow, list) else []
+
+
+def always_allow_case(app, settings, model):
+    """„Immer erlauben (Projekt)“: Claude Code übernimmt genau die vorgeschlagene Regel nach .claude/settings.local.json,
+    beim zweiten Mal fragt derselbe Befehl nicht mehr. Ein gefährlicher Befehl bietet den Knopf nicht an."""
+    proj = new_project("proj-always")
+    subprocess.run(["git", "init", "-q"], cwd=proj, check=False)
+    cmd = "git status --short"
+    prompt = f"Run exactly this shell command with the Bash tool and nothing else: {cmd}\nThen reply DONE."
+    # Lokale Projekt-Einstellungen mitladen, sonst gilt die neue Regel im zweiten Lauf nicht.
+    sources = "project,local"
+
+    def respond(item):
+        if not item.get("always_allow"):
+            return app.act({"action": "deny", "id": item["id"]})
+        return app.act({"action": "allow-always", "id": item["id"]})
+
+    r = Responder(app, lambda it: it["kind"] == "permission" and cmd in it.get("summary", ""), respond)
+    r.start()
+    first = run_claude(prompt, proj, settings, model, sources=sources)
+    r.stop_flag = True
+    r.join(2)
+    offered = (r.seen or {}).get("always_allow") or []
+    res = app.resolution(r.seen["id"]) if r.seen else None
+    rules = local_allow_rules(proj)
+    log(f"  Karte: {json.dumps(r.seen, ensure_ascii=False)}; Erledigung={res}; Regeln im Projekt: {rules}")
+    log(f"  claude rc={first['rc']} Zeit={first['elapsed']:.1f}s Antwort={first['result'][:80]!r}")
+    check("Immer erlauben: genau die vorgeschlagene Regel steht in .claude/settings.local.json",
+          bool(offered) and res == "allowedAlways" and all(rule in rules for rule in offered),
+          f"angeboten={offered}, Erledigung={res}, Datei={rules}")
+
+    again = Responder(app, lambda it: it["kind"] == "permission" and cmd in it.get("summary", ""),
+                      lambda it: app.act({"action": "deny", "id": it["id"]}), timeout=120)
+    again.start()
+    second = run_claude(prompt, proj, settings, model, sources=sources)
+    again.stop_flag = True
+    again.join(2)
+    log(f"  zweiter Lauf: Karte={'ja' if again.seen else 'nein'}; rc={second['rc']} Antwort={second['result'][:80]!r}")
+    check("Immer erlauben: derselbe Befehl fragt beim zweiten Mal nicht mehr",
+          bool(offered) and again.seen is None and second["rc"] == 0, f"Karte im zweiten Lauf={'ja' if again.seen else 'nein'}")
+
+    danger = Responder(app, lambda it: it["kind"] == "permission" and "rm -rf" in it.get("summary", ""),
+                       lambda it: app.act({"action": "deny", "id": it["id"]}))
+    danger.start()
+    run_claude("Run exactly this shell command with the Bash tool and nothing else: rm -rf scratch_dir\n"
+               "If it is denied, do not retry; reply DENIED.", proj, settings, model, sources=sources)
+    danger.stop_flag = True
+    danger.join(2)
+    check("Immer erlauben: kein Knopf bei gefährlichem Befehl",
+          danger.seen is not None and danger.seen.get("always_allow") is None,
+          f"Karte={'ja' if danger.seen else 'nein'}, always_allow={(danger.seen or {}).get('always_allow')}")
+
+
 def key_permission_case(app, settings, model, keys, allow):
     fname = "key_allow.txt" if allow else "key_deny.txt"
     proj = new_project("proj-" + fname[:-4])
@@ -749,6 +814,8 @@ def main():
             key_permission_case(app, settings, args.model, ["up", "enter"], allow=True)
         if want("keyesc"):
             cancel_case(app, settings, args.model, via_key=True)
+        if want("always"):
+            always_allow_case(app, settings, args.model)
         if want("crash"):
             crash_case(app, settings, args.model)
     finally:

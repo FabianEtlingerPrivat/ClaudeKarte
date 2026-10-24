@@ -536,6 +536,9 @@ struct PermissionView: View {
             }
             let state = interaction[item.id]
             let marked = keys.focused ? state.choice : nil
+            if let offer = card.alwaysAllow, !mustHold {
+                alwaysAllowRow(offer, state: state, marked: marked == .alwaysAllow)
+            }
             HStack(spacing: 8) {
                 Button("Stoppen") { actions.perform(item.id, .stop) }
                     .buttonStyle(PillButtonStyle(kind: .stop, marked: marked == .stop))
@@ -545,7 +548,7 @@ struct PermissionView: View {
                     .buttonStyle(PillButtonStyle(kind: .secondary, marked: marked == .deny))
                 if mustHold {
                     HoldToConfirmButton(title: "Halten zum Erlauben", duration: CardKeyboard.holdDuration,
-                                        keyHolding: state.isHolding) { actions.perform(item.id, .allow) }
+                                        keyHolding: state.isHolding && state.holdChoice == .allow) { actions.perform(item.id, .allow) }
                         .modifier(KeyboardMark(active: marked == .allow))
                 } else {
                     Button("Erlauben") { actions.perform(item.id, .allow) }
@@ -553,7 +556,8 @@ struct PermissionView: View {
                 }
             }
             .padding(.top, 2)
-            let enterHint = state.choice == .allow && mustHold
+            let holds = (state.choice == .allow && mustHold) || state.choice == .alwaysAllow
+            let enterHint = holds
                 ? (state.holdReady ? "jetzt ↵ loslassen = erlauben" : "↵ 1,2 s halten, dann loslassen") : "↵ bestätigen"
             CardFooter(hint: keys.text(["↑↓ wählen", enterHint, "esc stoppen"])) {
                 Button("Im Terminal") { actions.perform(item.id, .terminal) }
@@ -565,6 +569,30 @@ struct PermissionView: View {
         .onChange(of: measuredOverflow, initial: true) { _, overflow in
             if interaction[item.id].measuredOverflow != overflow { interaction[item.id].measuredOverflow = overflow }
         }
+    }
+
+    /// „Immer erlauben (Projekt)": die Regel von Claude Code wörtlich, dauerhaft nur per Halten.
+    private func alwaysAllowRow(_ offer: AlwaysAllowOffer, state: CardKeyboard, marked: Bool) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Dauerhaft in \(AlwaysAllowOffer.fileName):")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.45))
+                Text(offer.rules.joined(separator: "\n"))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 6)
+            HoldToConfirmButton(title: "Immer erlauben", duration: CardKeyboard.holdDuration,
+                                keyHolding: state.isHolding && state.holdChoice == .alwaysAllow) {
+                actions.perform(item.id, .alwaysAllow)
+            }
+            .modifier(KeyboardMark(active: marked))
+            .help("Erlauben und diese Regel ins Projekt übernehmen (Claude Code fragt dann nicht mehr). Rückgängig: Regel aus \(AlwaysAllowOffer.fileName) löschen.")
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.05)))
     }
 
     /// Befehl immer im Rollfeld: so hoch wie gemessen, höchstens 170 pt. Ist er höher, wird gerollt,
