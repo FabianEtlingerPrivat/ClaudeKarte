@@ -10,7 +10,10 @@ import Foundation
 ///   (v3) gibt es nur, wenn die Karte es anbietet, und es verlangt immer Halten.
 /// - Frage: ↑↓ wählt die Zeile, 1–4 wählt direkt, Leertaste schaltet bei Mehrfachauswahl um,
 ///   Enter sendet; die letzte Zeile „Eigene Antwort …" öffnet das Textfeld.
-/// - Esc bricht ab (Frage: abbrechen und anhalten, Freigabe: stoppen), ← → blättert.
+/// - Plan (v3): ↑↓ wählt Umsetzen / Überarbeiten / Stoppen / Im Terminal, Vorauswahl ist Überarbeiten.
+///   Umsetzen per Tastatur nur mit 1,2 s Halten (Pläne sind lang). Enter auf Überarbeiten öffnet das
+///   Feedback-Feld: Enter schickt, Esc verlässt das Feld.
+/// - Esc bricht ab (Frage: abbrechen und anhalten, Freigabe und Plan: stoppen), ← → blättert.
 ///
 /// Wiederholte Tasten (`isRepeat`) bestätigen nie. Bestätigende Tasten (Enter, Leertaste,
 /// Ziffern, Esc) sind nach einem Kartenwechsel 0,5 s gesperrt, ebenso nach dem Wechsel
@@ -59,12 +62,14 @@ public struct CardKeyboard: Sendable, Equatable {
         // Entscheidungen und Blättern (führt die App bzw. `CardInteraction` aus):
         case allow, alwaysAllow, deny, stop, terminal, cancel
         case answer([String: String])
+        /// Plan mit diesem Feedback überarbeiten lassen.
+        case revise(String)
         case previous, next
 
         /// Beantwortet die Karte.
         public var isDecision: Bool {
             switch self {
-            case .allow, .alwaysAllow, .deny, .stop, .terminal, .cancel, .answer: true
+            case .allow, .alwaysAllow, .deny, .stop, .terminal, .cancel, .answer, .revise: true
             default: false
             }
         }
@@ -90,6 +95,7 @@ public struct CardKeyboard: Sendable, Equatable {
             case .terminal: "terminal"
             case .cancel: "cancel"
             case .answer: "answer"
+            case .revise: "revise"
             case .previous: "previous"
             case .next: "next"
             }
@@ -148,6 +154,7 @@ public struct CardKeyboard: Sendable, Equatable {
         switch card {
         case .permission(let p): permissionKeyDown(key, isRepeat: isRepeat, card: p, shownAt: shownAt, now: now)
         case .question(let q): questionKeyDown(key, isRepeat: isRepeat, card: q, shownAt: shownAt, now: now)
+        case .plan: planKeyDown(key, isRepeat: isRepeat, shownAt: shownAt, now: now)
         }
     }
 
@@ -226,6 +233,89 @@ public struct CardKeyboard: Sendable, Equatable {
                 holdChoice = .alwaysAllow
                 return .holdStarted
             case .deny: return .deny
+            case .stop: return .stop
+            case .terminal: return .terminal
+            }
+        case .escape:
+            if isRepeat { return .ignored }
+            if isLocked(shownAt: shownAt, now: now) { return .locked }
+            return .stop
+        case .space, .digit, .other:
+            return .ignored
+        }
+    }
+
+    // MARK: - Plan
+
+    /// Zeilen der Plan-Auswahl: Umsetzen, Überarbeiten (`deny`), Stoppen, Im Terminal.
+    public static let planChoices: [Choice] = [.allow, .deny, .stop, .terminal]
+
+    /// Das Feedback-Feld „Was soll Claude ändern?" ist offen.
+    public var isFeedbackActive: Bool { isCustomActive(page: 0) }
+    public var feedbackText: String {
+        get { customText[0] ?? "" }
+        set { customText[0] = newValue }
+    }
+
+    /// Feedback-Feld öffnen (Knopf „Überarbeiten …" bzw. Enter auf der Zeile).
+    public mutating func openFeedback() {
+        choice = .deny
+        customActive[0] = true
+    }
+
+    public mutating func closeFeedback() {
+        customActive[0] = false
+    }
+
+    /// Feedback schicken; leerer Text tut nichts.
+    public func submitFeedback() -> Command {
+        let text = feedbackText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? .ignored : .revise(text)
+    }
+
+    private mutating func planKeyDown(_ key: Key, isRepeat: Bool, shownAt: Date, now: Date) -> Command {
+        if holdStartedAt != nil {
+            if key == .enter { return .ignored }
+            cancelHold()
+            return .holdCancelled
+        }
+        if isFeedbackActive {
+            switch key {
+            case .enter:
+                if isRepeat { return .ignored }
+                if isLocked(shownAt: shownAt, now: now) { return .locked }
+                return submitFeedback()
+            case .escape:
+                if isRepeat { return .ignored }
+                closeFeedback()
+                return .textFieldClosed
+            default:
+                return .passToTextField
+            }
+        }
+        let rows = Self.planChoices
+        if !rows.contains(choice) { choice = .deny }
+        switch key {
+        case .up, .down:
+            let index = rows.firstIndex(of: choice) ?? 1
+            let next = min(max(index + (key == .up ? -1 : 1), 0), rows.count - 1)
+            guard next != index else { return .ignored }
+            choice = rows[next]
+            return .moved
+        case .left, .right:
+            return isRepeat ? .ignored : (key == .left ? .previous : .next)
+        case .enter:
+            if isRepeat { return .ignored }
+            if isLocked(shownAt: shownAt, now: now) { return .locked }
+            switch choice {
+            case .allow, .alwaysAllow:
+                // Pläne sind lang: per Tastatur immer nur mit Halten.
+                holdStartedAt = now
+                holdChoice = .allow
+                return .holdStarted
+            case .deny:
+                openFeedback()
+                return .textFieldOpened
             case .stop: return .stop
             case .terminal: return .terminal
             }

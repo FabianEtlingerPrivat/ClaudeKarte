@@ -82,6 +82,8 @@ public struct MenuModel: Sendable, Equatable {
         switch item.kind {
         case .permission(let card):
             return text(agent + card.title + ": " + card.summary, titleChars)
+        case .plan(let card):
+            return text(agent + "Plan: " + card.title, titleChars)
         case .question(let card):
             let more = card.questions.count > 1 ? " (+\(card.questions.count - 1))" : ""
             return text(agent + "Frage: " + (card.questions.first?.question ?? ""), titleChars) + more

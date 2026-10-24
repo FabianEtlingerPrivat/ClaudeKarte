@@ -106,6 +106,8 @@ struct CardActions {
 final class CardGeometry {
     var notchSize = CGSize(width: 180, height: 32)
     var hasNotch = true
+    /// Höhe des Bildschirms mit der Notch (die Plan-Karte darf bis 70 % davon hoch werden).
+    var screenHeight: CGFloat = 900
 }
 
 // MARK: - Wurzel
@@ -126,7 +128,8 @@ struct CardRootView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: geometry.notchSize.height)
             if let current {
-                CardContent(display: current, ui: ui, interaction: interaction, presentation: presentation, actions: actions, ns: ns)
+                CardContent(display: current, ui: ui, interaction: interaction, presentation: presentation, geometry: geometry,
+                            actions: actions, ns: ns)
                     .id(current.key)
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .scale(scale: 0.92, anchor: .top)).animation(.easeOut(duration: 0.22).delay(0.08)),
@@ -194,6 +197,7 @@ struct CardContent: View {
     let ui: CardUIState
     let interaction: CardInteraction
     let presentation: PresentationState
+    let geometry: CardGeometry
     let actions: CardActions
     let ns: Namespace.ID
 
@@ -211,6 +215,9 @@ struct CardContent: View {
                     PermissionView(item: item, card: card, interaction: interaction, actions: actions, keys: keys)
                 case .question(let card):
                     QuestionView(item: item, card: card, interaction: interaction, actions: actions, keys: keys)
+                case .plan(let card):
+                    PlanView(item: item, card: card, interaction: interaction, actions: actions, keys: keys,
+                             maxHeight: NotchGeometry.planScrollHeight(screenHeight: geometry.screenHeight))
                 }
             }
         case .finished(let card, let modConnected):
@@ -614,6 +621,229 @@ struct PermissionView: View {
             .fill(danger ? Color(red: 0.35, green: 0.05, blue: 0.05) : Color.white.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .strokeBorder(danger ? Self.red : .clear, lineWidth: 1))
+    }
+}
+
+// MARK: - Plan
+
+struct PlanHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// „Plan von Claude" (`ExitPlanMode`): der Plan formatiert und rollbar. *Umsetzen* per Klick erst, wenn bis zum
+/// Ende gerollt wurde (oder alles sichtbar ist), sonst per Halten; per Tastatur immer per Halten.
+/// *Überarbeiten …* schickt Feedback als `deny`, Claude bleibt im Plan-Modus.
+struct PlanView: View {
+    let item: PendingItem
+    let card: PlanCard
+    let interaction: CardInteraction
+    let actions: CardActions
+    let keys: KeyHints
+    let maxHeight: CGFloat
+    @State private var contentHeight: CGFloat = 0
+    @State private var reachedEnd = false
+    @FocusState private var feedbackFocused: Bool
+
+    private var fits: Bool { contentHeight > 0 && contentHeight <= maxHeight + 0.5 }
+    private var canClick: Bool { (reachedEnd || fits) && card.hiddenCharacters == 0 }
+
+    var body: some View {
+        let state = interaction[item.id]
+        let marked = keys.focused ? state.choice : nil
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "list.bullet.clipboard")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                Text("Plan von Claude")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 4)
+                if !canClick {
+                    Text(card.hiddenCharacters > 0 ? "gekürzt" : "bis zum Ende lesen")
+                        .font(.system(size: 11))
+                        .foregroundStyle(StatusTone.waiting.color)
+                }
+            }
+            ScrollView(.vertical) {
+                PlanBlocksView(blocks: card.blocks)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GeometryReader { g in Color.clear.preference(key: PlanHeightKey.self, value: g.size.height) })
+            }
+            .scrollIndicators(.visible)
+            .onPreferenceChange(PlanHeightKey.self) { contentHeight = $0 }
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 8
+            } action: { _, atEnd in
+                if atEnd { reachedEnd = true }
+            }
+            .frame(height: min(max(contentHeight, 60), maxHeight))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.06)))
+            if card.hiddenCharacters > 0 {
+                Label("Gekürzt: \(card.hiddenCharacters) Zeichen nicht angezeigt. Umsetzen nur per Gedrückthalten.",
+                      systemImage: "eye.trianglebadge.exclamationmark")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(StatusTone.waiting.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if state.isFeedbackActive {
+                feedbackField
+            }
+            HStack(spacing: 8) {
+                Button("Stoppen") { actions.perform(item.id, .stop) }
+                    .buttonStyle(PillButtonStyle(kind: .stop, marked: marked == .stop))
+                    .help("Ablehnen und Claude anhalten")
+                Spacer()
+                Button("Überarbeiten …") { interaction[item.id].openFeedback() }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, marked: marked == .deny))
+                    .help("Feedback schreiben; Claude bleibt im Plan-Modus und überarbeitet den Plan")
+                if canClick {
+                    Button("Umsetzen") { actions.perform(item.id, .allow) }
+                        .buttonStyle(PillButtonStyle(kind: .primary, marked: marked == .allow))
+                } else {
+                    HoldToConfirmButton(title: "Halten zum Umsetzen", duration: CardKeyboard.holdDuration,
+                                        keyHolding: state.isHolding) { actions.perform(item.id, .allow) }
+                        .modifier(KeyboardMark(active: marked == .allow))
+                }
+            }
+            .padding(.top, 2)
+            CardFooter(hint: hint(state)) {
+                Button("Im Terminal") { actions.perform(item.id, .terminal) }
+                    .buttonStyle(PillButtonStyle(kind: .quiet, marked: marked == .terminal))
+                    .help("Karte schließen und in Claude Code selbst entscheiden")
+            }
+        }
+    }
+
+    private var feedbackField: some View {
+        let empty = interaction[item.id].feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: 8) {
+            TextField("Was soll Claude ändern?", text: Binding(
+                get: { interaction[item.id].feedbackText },
+                set: { interaction[item.id].feedbackText = $0 }))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(.white)
+                .focused($feedbackFocused)
+                .onSubmit(submitFeedback)
+                .onExitCommand { interaction[item.id].closeFeedback() }
+            Button(action: submitFeedback) {
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 20))
+                    .foregroundStyle(empty ? Color.white.opacity(0.25) : Color.white)
+            }
+            .buttonStyle(.plain)
+            .disabled(empty)
+        }
+        .padding(.leading, 11).padding(.trailing, 6).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+        // Wie „Eigene Antwort": nur mit Kürzel-Fokus gleich ins Feld (v3, Fehler A).
+        .onAppear { if FocusPolicy.autoFocusTextField(keyboardFocus: keys.focused) { feedbackFocused = true } }
+    }
+
+    private func submitFeedback() {
+        let command = interaction[item.id].submitFeedback()
+        if command.isDecision { actions.perform(item.id, command) }
+    }
+
+    private func hint(_ state: CardKeyboard) -> String? {
+        if keys.focused, state.isFeedbackActive { return "↵ schicken · esc Feld verlassen" }
+        let enter = state.choice == .allow
+            ? (state.holdReady ? "jetzt ↵ loslassen = umsetzen" : "↵ 1,2 s halten, dann loslassen") : "↵ bestätigen"
+        return keys.text(["↑↓ wählen", enter, "esc stoppen"])
+    }
+}
+
+/// Die Blöcke eines Plans. Inline-Markdown über `AttributedString`; Links bleiben reiner Text.
+struct PlanBlocksView: View {
+    let blocks: [PlanBlock]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: PlanBlock) -> some View {
+        switch block {
+        case .heading(let level, let text):
+            Text(Self.inline(text))
+                .font(.system(size: level == 1 ? 15 : (level == 2 ? 13.5 : 12.5), weight: .semibold))
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, level <= 2 ? 4 : 1)
+        case .paragraph(let text):
+            Text(Self.inline(text))
+                .font(.system(size: 12.5))
+                .foregroundStyle(.white.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+        case .listItem(let depth, let marker, let text):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(marker)
+                    .font(.system(size: 12.5).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.5))
+                    .frame(minWidth: 16, alignment: .trailing)
+                Text(Self.inline(text))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(depth) * 16)
+        case .code(_, let text):
+            ScrollView(.horizontal) {
+                Text(text)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize()
+                    .padding(8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.07)))
+        case .table(let header, let rows):
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                GridRow {
+                    ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
+                        Text(Self.inline(cell)).font(.system(size: 11.5, weight: .semibold))
+                    }
+                }
+                Divider().gridCellUnsizedAxes(.horizontal)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            Text(Self.inline(cell)).font(.system(size: 11.5))
+                        }
+                    }
+                }
+            }
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.05)))
+        case .quote(let text):
+            HStack(alignment: .top, spacing: 8) {
+                Rectangle().fill(Color.white.opacity(0.3)).frame(width: 2)
+                Text(Self.inline(text))
+                    .italic()
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .rule:
+            Rectangle().fill(Color.white.opacity(0.2)).frame(height: 1)
+        }
+    }
+
+    static func inline(_ text: String) -> AttributedString {
+        var result = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
+        // Links nur als Text: ein Klick in den Plan soll nie etwas öffnen.
+        let linked = result.runs.filter { $0.link != nil }.map(\.range)
+        for range in linked { result[range].link = nil }
+        return result
     }
 }
 

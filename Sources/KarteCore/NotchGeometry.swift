@@ -45,3 +45,21 @@ public struct NotchGeometry: Sendable, Equatable {
     /// Höhe des Bereichs oben in der Karte, der hinter der Notch bzw. Menüleiste liegt (dort kein Inhalt).
     public var contentTopInset: CGFloat { notchRect.height }
 }
+
+extension NotchGeometry {
+    /// Die Plan-Karte (v3) darf bis zu 70 % der Bildschirmhöhe einnehmen.
+    public static let planShare: CGFloat = 0.7
+    /// Platz für Kopf, Knöpfe und Fußzeile der Plan-Karte (ohne das Rollfeld).
+    public static let planChrome: CGFloat = 170
+
+    /// Höchste Höhe des Rollfelds mit dem Plan.
+    public static func planScrollHeight(screenHeight: CGFloat) -> CGFloat {
+        max(200, screenHeight * planShare - planChrome)
+    }
+
+    /// Höhe des Panels: sonst `standard`, bei der Plan-Karte so hoch, dass 70 % des Bildschirms hineinpassen.
+    public static func panelHeight(screenHeight: CGFloat, plan: Bool, standard: CGFloat = 720) -> CGFloat {
+        guard plan else { return standard }
+        return min(screenHeight, max(standard, screenHeight * planShare + 120))
+    }
+}

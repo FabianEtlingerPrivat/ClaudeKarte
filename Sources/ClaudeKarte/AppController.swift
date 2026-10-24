@@ -428,9 +428,14 @@ final class AppController: NSObject {
     }
 
     private func updateGeometry() {
-        let g = panel.reposition()
+        // Die Plan-Karte darf bis 70 % der Bildschirmhöhe einnehmen; sonst bleibt das Panel 720 pt hoch.
+        var plan = false
+        if case .pending(let item, _, _)? = currentDisplay, case .plan = item.kind { plan = true }
+        let screenHeight = NotchPanel.notchScreen().frame.height
+        let g = panel.reposition(height: NotchGeometry.panelHeight(screenHeight: screenHeight, plan: plan, standard: NotchPanel.size.height))
         geometryModel.notchSize = g.notchRect.size
         geometryModel.hasNotch = g.hasNotch
+        geometryModel.screenHeight = g.screenFrame.height
     }
 
     private func sendReply(sessionID: String, text: String) {
@@ -469,6 +474,7 @@ final class AppController: NSObject {
             ui.reset(for: key ?? "")
             // Neue Karte vorn: Vorauswahl Ablehnen, kein altes Halten.
             if let id = display?.pendingID { interaction.appear(id) }
+            updateGeometry()
             panel.ignoresMouseEvents = display == nil
             // Fokus aus einem Klick ins Textfeld gilt nie für die nächste Karte.
             focusEvent(.cardsChanged(openCards: store.queue.count, displayChanged: true))
@@ -787,6 +793,7 @@ final class AppController: NSObject {
         ("blaettern", "Demo Blättern (3 Projekte)"),
         ("bildschirm", "Demo Bildschirm an Claude"),
         ("immer-erlauben", "Demo Immer erlauben (Projekt)"),
+        ("plan", "Demo Plan von Claude"),
     ]
 
     @objc private func demoAction(_ sender: NSMenuItem) {
@@ -922,6 +929,10 @@ final class AppController: NSObject {
             h.permissionSuggestions = try? JSONDecoder().decode(JSONValue.self, from: Data(suggestion.utf8))
             store.receivePermission(h, sink: discard)
             _ = frontDemoCard(sid)
+        case "plan":
+            store.receivePermission(input(.permissionRequest, tool: "ExitPlanMode",
+                json: String(data: try! JSONEncoder().encode(["plan": Self.demoPlan]), encoding: .utf8)!), sink: discard)
+            _ = frontDemoCard(sid)
         case "bildschirm":
             store.receiveStatus(input(.sessionStart))
             presentation.shot = ShotDraft(url: shots.directory.appendingPathComponent(shots.fileName(for: Date())), sessionID: sid,
@@ -949,6 +960,29 @@ final class AppController: NSObject {
     private func showDemoFocus() {
         if options.screenshotsDir != nil { presentation.keyboardFocus = true }
     }
+
+    static let demoPlan = """
+    # Plan: Tippen in anderen Apps reparieren
+
+    Die Karte gibt den Tastatur-Fokus **sofort** ab, sobald du woanders klickst.
+
+    ## Schritte
+    1. `FocusPolicy` in KarteCore mit Unit-Tests
+    2. App anbinden: globaler Maus-Monitor, App-Wechsel, 20 s Ruhe
+       - danach die App vorn gezielt aktivieren
+    3. Handtest mit Terminal.app und VS Code
+
+    | Fall | Erwartung |
+    | --- | --- |
+    | Klick ins Textfeld, dann ins Terminal | Tippen landet im Terminal |
+    | ⌃⌥Leertaste, 20 s nichts | Leuchtrand weg |
+
+    ```swift
+    case .mouseDownOutside: return release()
+    ```
+
+    - [ ] README ergänzen
+    """
 
     static let demoQuestion = """
     {"questions":[{"question":"Welche Akzentfarbe soll die Karte bekommen?","header":"Farbe","multiSelect":false,

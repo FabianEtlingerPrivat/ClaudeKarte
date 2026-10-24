@@ -24,6 +24,7 @@ Geprüft wird:
   v3:
  12. Immer erlauben (Projekt) -> genau die vorgeschlagene Regel steht in .claude/settings.local.json,
      derselbe Befehl fragt nicht mehr; ein gefährlicher Befehl bietet den Knopf nicht an
+ 13. Plan-Karte -> „Überarbeiten“ lässt Claude im Plan-Modus mit dem Feedback (neuer Plan), „Umsetzen“ erlaubt
 
 Benutzt nur die Standardbibliothek. Aufruf: scripts/e2e.py [--model haiku]
 Nebenwirkung: `claude -p` spricht wie immer mit der Anthropic-API (kostet Kontingent).
@@ -739,6 +740,59 @@ def always_allow_case(app, settings, model):
           f"Karte={'ja' if danger.seen else 'nein'}, always_allow={(danger.seen or {}).get('always_allow')}")
 
 
+def plan_case(app, settings, model):
+    """Plan-Karte (ExitPlanMode): Feedback per „Überarbeiten“ führt zu einem neuen Plan mit dem Feedback,
+    „Umsetzen“ erlaubt ihn, danach werden die Datei-Freigaben erlaubt."""
+    proj = new_project("proj-plan")
+    prompt = ("Make a very short plan (at most 3 bullet points) to create a file named plan_a.txt containing the word "
+              "hallo in the current directory, and present it with the ExitPlanMode tool. If the plan is not approved, "
+              "follow the feedback and present a revised plan with ExitPlanMode. Once approved, carry it out.")
+    plans, events, stop = [], [], threading.Event()
+
+    def watch():
+        handled = set()
+        while not stop.is_set():
+            try:
+                pending = app.get_state().get("pending", [])
+            except Exception:
+                time.sleep(0.3)
+                continue
+            for item in pending:
+                if item["id"] in handled:
+                    continue
+                handled.add(item["id"])
+                time.sleep(0.6)  # Sperre nach dem Erscheinen
+                if item["kind"] == "plan":
+                    plans.append(item)
+                    if len(plans) == 1:
+                        events.append(("feedback", app.act({"action": "plan-feedback", "id": item["id"],
+                                                            "text": "Nenne die Datei plan_b.txt statt plan_a.txt."})))
+                    else:
+                        events.append(("approve", app.act({"action": "plan-approve", "id": item["id"]})))
+                elif item["kind"] == "permission" and "plan_b" in item.get("summary", ""):
+                    events.append(("allow", app.act({"action": "allow", "id": item["id"]})))
+                else:
+                    events.append(("deny", app.act({"action": "deny" if item["kind"] == "permission" else "terminal",
+                                                    "id": item["id"]})))
+            time.sleep(0.25)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    out = run_claude(prompt, proj, settings, model, extra=["--permission-mode", "plan"])
+    stop.set()
+    watcher.join(2)
+    res = [app.resolution(p["id"]) for p in plans]
+    second = plans[1].get("plan", "") if len(plans) > 1 else ""
+    exists_b = os.path.exists(os.path.join(proj, "plan_b.txt"))
+    log(f"  Pläne: {[p.get('title') for p in plans]}; Erledigungen: {res}; Schritte: {events}")
+    log(f"  claude rc={out['rc']} Zeit={out['elapsed']:.1f}s Antwort={out['result'][:120]!r}; plan_b.txt={exists_b}")
+    check("Plan-Karte: Überarbeiten führt zu neuem Plan mit dem Feedback (Claude bleibt im Plan-Modus)",
+          len(plans) >= 2 and res[0] == "revised" and "plan_b" in second,
+          f"Pläne={len(plans)}, erste Erledigung={res[0] if res else None}, Feedback im zweiten Plan={'plan_b' in second}")
+    check("Plan-Karte: Umsetzen erlaubt den Plan", len(plans) >= 2 and res[1] == "allowed",
+          f"zweite Erledigung={res[1] if len(res) > 1 else None}, Datei plan_b.txt={exists_b}")
+
+
 def key_permission_case(app, settings, model, keys, allow):
     fname = "key_allow.txt" if allow else "key_deny.txt"
     proj = new_project("proj-" + fname[:-4])
@@ -816,6 +870,8 @@ def main():
             cancel_case(app, settings, args.model, via_key=True)
         if want("always"):
             always_allow_case(app, settings, args.model)
+        if want("plan"):
+            plan_case(app, settings, args.model)
         if want("crash"):
             crash_case(app, settings, args.model)
     finally:

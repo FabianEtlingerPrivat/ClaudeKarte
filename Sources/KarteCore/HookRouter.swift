@@ -113,6 +113,10 @@ enum TestAPI {
                 o["summary"] = .string(card.summary)
                 o["danger"] = card.danger.map(JSONValue.string) ?? .null
                 o["always_allow"] = card.alwaysAllow.map { .array($0.rules.map(JSONValue.string)) } ?? .null
+            case .plan(let card):
+                o["kind"] = .string("plan")
+                o["title"] = .string(card.title)
+                o["plan"] = .string(String(card.plan.prefix(2000)))
             case .question(let card):
                 o["kind"] = .string("question")
                 o["questions"] = .array(card.questions.map { q in
@@ -135,6 +139,7 @@ enum TestAPI {
             case .answered: text = "answered"
             case .cancelled: text = "cancelled"
             case .stopped: text = "stopped"
+            case .revised: text = "revised"
             case .passedThrough(let reason): text = "passedThrough:\(reason.rawValue)"
             }
             return .object(["id": .string(entry.id.uuidString), "resolution": .string(text)])
@@ -164,6 +169,12 @@ enum TestAPI {
         switch action {
         case "allow": ok = store.allow(id)
         case "allow-always": ok = store.allowAlways(id)
+        case "plan-approve":
+            guard case .plan? = store.queue.first(where: { $0.id == id })?.kind else { return HTTPResponse(status: 409) }
+            ok = store.allow(id)
+        case "plan-feedback":
+            guard let text = v["text"]?.stringValue else { return HTTPResponse(status: 400) }
+            ok = store.revisePlan(id, feedback: text)
         case "deny": ok = store.deny(id)
         case "terminal": ok = store.passThrough(id)
         case "select": ok = store.select(id)

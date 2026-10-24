@@ -199,6 +199,18 @@ public struct QuestionCard: Sendable, Equatable {
 public enum PendingKind: Sendable, Equatable {
     case permission(PermissionCard)
     case question(QuestionCard)
+    /// `ExitPlanMode` mit Plan (v3): Umsetzen = `allow`, Überarbeiten = `deny` mit Feedback.
+    case plan(PlanCard)
+}
+
+extension PendingKind {
+    /// Eine Freigabe im Sinn des Hooks (`PermissionRequest`): Freigabe oder Plan.
+    public var isPermissionLike: Bool {
+        switch self {
+        case .permission, .plan: true
+        case .question: false
+        }
+    }
 }
 
 public struct PendingItem: Sendable, Equatable, Identifiable {
@@ -233,6 +245,8 @@ public enum Resolution: Sendable, Equatable {
     case cancelled
     /// Freigabe abgelehnt und Claude angehalten.
     case stopped
+    /// Plan mit Feedback zurück (Claude bleibt im Plan-Modus).
+    case revised
     /// Keine Entscheidung der App: Claude Code macht normal weiter.
     case passedThrough(PassReason)
 
@@ -347,6 +361,11 @@ public final class KarteStore {
             sink.send(.json(HookReply.passThrough))
             return
         }
+        if tool == "ExitPlanMode", let plan = input.toolInput?["plan"]?.stringValue,
+           !plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            enqueue(input, kind: .plan(PlanCard.make(plan: plan)), sink: sink)
+            return
+        }
         let card = PermissionCard.make(toolName: tool, toolInput: input.toolInput, cwd: input.cwd,
                                        permissionSuggestions: input.permissionSuggestions)
         enqueue(input, kind: .permission(card), sink: sink)
@@ -407,10 +426,20 @@ public final class KarteStore {
 
     // MARK: - Entscheidungen (nur durch Klick bzw. Test-Schnittstelle)
 
+    /// Erlauben bzw. bei der Plan-Karte „Umsetzen".
     @discardableResult
     public func allow(_ id: UUID) -> Bool {
-        guard let item = item(id), case .permission = item.kind else { return false }
+        guard let item = item(id), item.kind.isPermissionLike else { return false }
         return resolve(id, .allowed, body: HookReply.permissionAllow())
+    }
+
+    /// „Überarbeiten": den Plan mit Feedback ablehnen; Claude bleibt im Plan-Modus und überarbeitet ihn.
+    @discardableResult
+    public func revisePlan(_ id: UUID, feedback: String) -> Bool {
+        guard let item = item(id), case .plan = item.kind else { return false }
+        let trimmed = feedback.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return resolve(id, .revised, body: HookReply.permissionDeny(message: PlanCard.feedbackMessage(trimmed)))
     }
 
     /// „Immer erlauben (Projekt)": nur mit einer Regel, die Claude Code selbst vorgeschlagen hat.
@@ -422,14 +451,14 @@ public final class KarteStore {
 
     @discardableResult
     public func deny(_ id: UUID, message: String? = nil) -> Bool {
-        guard let item = item(id), case .permission = item.kind else { return false }
+        guard let item = item(id), item.kind.isPermissionLike else { return false }
         return resolve(id, .denied, body: HookReply.permissionDeny(message: message ?? config.denyMessage))
     }
 
     /// „Stoppen": ablehnen und Claude anhalten.
     @discardableResult
     public func denyAndStop(_ id: UUID) -> Bool {
-        guard let item = item(id), case .permission = item.kind else { return false }
+        guard let item = item(id), item.kind.isPermissionLike else { return false }
         return resolve(id, .stopped, body: HookReply.permissionDenyAndStop(message: config.stopMessage))
     }
 
@@ -638,7 +667,7 @@ public final class KarteStore {
         if recentResolutions.count > 50 { recentResolutions.removeFirst(recentResolutions.count - 50) }
         if !hasPending(sessionID: item.sessionID), sessions[item.sessionID]?.phase == .waiting {
             switch resolution {
-            case .allowed, .allowedAlways, .answered: sessions[item.sessionID]?.phase = .working
+            case .allowed, .allowedAlways, .answered, .revised: sessions[item.sessionID]?.phase = .working
             // Claude hält an; ein Stop-Hook kommt danach nicht mehr.
             case .cancelled, .stopped: sessions[item.sessionID]?.phase = .idle
             default: break

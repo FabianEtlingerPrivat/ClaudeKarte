@@ -32,10 +32,10 @@ final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// Position unter der Notch des Bildschirms mit der Menüleiste.
-    func reposition() -> NotchGeometry {
+    /// Position unter der Notch des Bildschirms mit der Menüleiste. `height`: höher nur für die Plan-Karte.
+    func reposition(height: CGFloat = NotchPanel.size.height) -> NotchGeometry {
         let geometry = Self.currentGeometry()
-        setFrame(geometry.panelFrame(contentSize: Self.size), display: true)
+        setFrame(geometry.panelFrame(contentSize: CGSize(width: Self.size.width, height: height)), display: true)
         return geometry
     }
 

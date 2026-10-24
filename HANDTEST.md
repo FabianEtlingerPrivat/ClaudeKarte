@@ -203,3 +203,15 @@ Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Cod
 - [ ] Gefährlicher Befehl (`rm -rf /tmp/karte-leer`), langer Befehl (Demo „langer Befehl“): **kein** Knopf *Immer erlauben*
 - [ ] Rückgängig: Regel aus `.claude/settings.local.json` löschen, dann fragt Claude Code wieder
 - [ ] VS-Code-Panel: Gibt es dort auch Vorschläge (Knopf sichtbar)? Notieren
+
+### 16. Plan-Karte (C)
+
+- [ ] Menü → Demo → *Demo Plan von Claude*: Überschriften, nummerierte und eingerückte Liste, Aufgaben (☐), Tabelle, Code-Block und `Code` im Text sind formatiert. Die Karte wird höher als sonst (bis etwa 70 % des Bildschirms), sitzt aber weiter an der Notch
+- [ ] Langer Plan (in einer echten Sitzung: Shift+Tab bis „plan mode“, eine größere Aufgabe planen lassen): Rechts oben „bis zum Ende lesen“, *Halten zum Umsetzen*. Nach dem Rollen bis ganz unten wird daraus *Umsetzen* (ein Klick)
+- [ ] *Überarbeiten …* öffnet „Was soll Claude ändern?“ (ohne Cursor, erst ins Feld klicken), Text, Enter: Claude bleibt im Plan-Modus, berücksichtigt das Feedback und legt einen neuen Plan vor (neue Karte)
+- [ ] *Umsetzen*: Claude verlässt den Plan-Modus und arbeitet los
+- [ ] *Stoppen*: Claude hält an. *Im Terminal*: Claude Code zeigt seine eigene Plan-Abfrage
+- [ ] Tastatur: Vorauswahl *Überarbeiten …*, Enter öffnet das Feld, Esc schließt es. ↑ auf *Umsetzen*: Enter kurz tut nichts, 1,2 s halten und loslassen setzt um
+- [ ] Ein Link im Plan (`[x](https://example.com)`) ist nur Text, ein Klick öffnet nichts
+- [ ] Menü zeigt die Karte als „Plan: <erste Überschrift>“
+- [ ] VS-Code-Panel im Plan-Modus: Kommt die Plan-Karte, und verschwindet sie, wenn man im Panel entscheidet?

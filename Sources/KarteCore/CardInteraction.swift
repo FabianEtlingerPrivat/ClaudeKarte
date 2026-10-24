@@ -79,6 +79,7 @@ public final class CardInteraction {
         case .terminal: done = store.passThrough(id)
         case .cancel: done = store.cancelQuestion(id)
         case .answer(let answers): done = store.answer(id, answers: answers)
+        case .revise(let feedback): done = store.revisePlan(id, feedback: feedback)
         case .previous: return store.selectPrevious()
         case .next: return store.selectNext()
         default: return false
