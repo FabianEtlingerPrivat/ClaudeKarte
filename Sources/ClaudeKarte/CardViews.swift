@@ -8,6 +8,8 @@ enum CardDisplay: Equatable {
     case finished(FinishedCard, modConnected: Bool)
     case overview([SessionInfo], now: Date)
     case notice(Notice)
+    /// „Bildschirm an Claude": Feld „Was soll Claude sich ansehen?".
+    case shot(ShotDraft)
 
     var pendingID: UUID? {
         if case .pending(let item, _, _) = self { return item.id }
@@ -20,6 +22,7 @@ enum CardDisplay: Equatable {
         case .finished(let card, _): "f-\(card.id)"
         case .overview: "overview"
         case .notice(let n): "n-\(n.title)"
+        case .shot(let draft): "s-\(draft.url.lastPathComponent)"
         }
     }
 }
@@ -34,12 +37,33 @@ final class PresentationState {
     var keyboardFocus = false
     /// Anzeige des Kürzels, z. B. „⌃⌥␣"; `nil`, wenn es nicht aktiv ist.
     var hotKeyDisplay: String?
+    /// Ein Bildschirmfoto wartet auf „Was soll Claude sich ansehen?".
+    var shot: ShotDraft?
 }
 
-/// Wichtiger Hinweis der App selbst (bleibt stehen, bis er geschlossen wird).
+/// Hinweis der App selbst (bleibt stehen, bis er geschlossen wird, außer `autoHide`).
 struct Notice: Equatable {
     var title: String
     var message: String
+    /// Knopf, z. B. „Einstellungen öffnen".
+    var action: NoticeAction?
+    /// Blendet sich nach 8 s selbst aus (z. B. „In der Zwischenablage").
+    var autoHide = false
+}
+
+struct NoticeAction: Equatable {
+    var title: String
+    var url: URL
+}
+
+/// Ein Bildschirmfoto, das gleich über den Mod in die Sitzung `sessionID` geht.
+struct ShotDraft: Equatable {
+    var url: URL
+    var sessionID: String
+    var project: String
+    /// Vorschau (aus dem gespeicherten PNG); in der Demo keine.
+    var preview: NSImage?
+    var isDemo = false
 }
 
 /// Kurzlebiger Zustand außerhalb der offenen Karten („Fertig"-Karte, Maus). Wird je Anzeige zurückgesetzt.
@@ -69,6 +93,11 @@ struct CardActions {
     var reply: (String, String) -> Void
     var closeOverview: () -> Void
     var closeNotice: () -> Void
+    /// Knopf eines Hinweises (z. B. Systemeinstellungen öffnen).
+    var openURL: (URL) -> Void
+    /// Bildschirmfoto mit dem Text aus dem Feld schicken bzw. verwerfen.
+    var sendShot: (String) -> Void
+    var cancelShot: () -> Void
 }
 
 /// Geometrie, die die Ansicht braucht.
@@ -190,6 +219,8 @@ struct CardContent: View {
             OverviewView(sessions: sessions, now: now, actions: actions)
         case .notice(let notice):
             NoticeView(notice: notice, actions: actions)
+        case .shot(let draft):
+            ShotView(draft: draft, actions: actions)
         }
     }
 }
@@ -925,6 +956,79 @@ struct NoticeView: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(.white.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
+            if let action = notice.action {
+                HStack {
+                    Spacer()
+                    Button(action.title) { actions.openURL(action.url) }
+                        .buttonStyle(PillButtonStyle(kind: .primary))
+                }
+            }
         }
+    }
+}
+
+// MARK: - Bildschirm an Claude
+
+struct ShotView: View {
+    let draft: ShotDraft
+    let actions: CardActions
+    @State private var note = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                Text("Bildschirm an Claude")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("→ \(draft.project)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+                Spacer()
+                Button(action: actions.cancelShot) {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                .help("Nicht schicken, Foto löschen (esc)")
+            }
+            if let preview = draft.preview {
+                Image(nsImage: preview)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: .infinity, maxHeight: 120)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            HStack(spacing: 8) {
+                TextField("Was soll Claude sich ansehen?", text: $note)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white)
+                    .focused($focused)
+                    .onSubmit { actions.sendShot(note) }
+                    .onExitCommand(perform: actions.cancelShot)
+                Button { actions.sendShot(note) } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 20)).foregroundStyle(Color.white)
+                }
+                .buttonStyle(.plain)
+                .help("Schicken (↵)")
+            }
+            .padding(.leading, 11).padding(.trailing, 6).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.1)))
+            CardFooter(hint: "↵ schicken (ohne Text nur das Bild) · esc abbrechen") {
+                Text(draft.url.lastPathComponent)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .lineLimit(1)
+            }
+        }
+        // Hier ausdrücklich: Der Nutzer hat das Foto eben selbst im Menü angefordert.
+        .onAppear { focused = true }
     }
 }

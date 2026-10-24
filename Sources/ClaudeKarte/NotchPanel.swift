@@ -39,8 +39,13 @@ final class NotchPanel: NSPanel {
         return geometry
     }
 
+    /// Der Bildschirm mit der Notch, sonst der Hauptbildschirm.
+    static func notchScreen() -> NSScreen {
+        NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens[0]
+    }
+
     static func currentGeometry() -> NotchGeometry {
-        let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens[0]
+        let screen = notchScreen()
         let menuBar = max(screen.frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness)
         return NotchGeometry.make(screenFrame: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
                                   topLeftArea: screen.auxiliaryTopLeftArea, topRightArea: screen.auxiliaryTopRightArea,

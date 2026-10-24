@@ -23,7 +23,7 @@ struct ScreenshotRunner {
         for (n, key) in states.enumerated() {
             controller.showDemo(key)
             try? await Task.sleep(for: .milliseconds(1400))
-            let name = String(format: "%02d-%@", n + 1, key)
+            let name = String(format: "%02d-%@", Self.number(demoIndex: n), key)
             guard let rep = capturePanel() else {
                 report.append("\(name): FEHLER beim Abbild")
                 continue
@@ -38,15 +38,15 @@ struct ScreenshotRunner {
         // Menüleisten-Knopf mit Zahl (3 offene Karten) und der Inhalt des Menüs.
         controller.showDemo("blaettern")
         try? await Task.sleep(for: .milliseconds(900))
-        let menuName = String(format: "%02d-menueleiste", states.count + 1)
+        let menuName = String(format: "%02d-menueleiste", Self.menuNumber)
         if let button = controller.statusButton, let rep = captureStatusButton(button) {
             write(rep, to: directory.appendingPathComponent("\(menuName).png"))
             report.append("\(menuName): Knopf \(button.bounds.size), Bild \(button.image?.size ?? .zero), Schablone \(button.image?.isTemplate ?? true), Hinweis \"\(button.toolTip ?? "")\"")
         } else {
             report.append("\(menuName): FEHLER beim Abbild des Menüleisten-Knopfs")
         }
-        report += await hawaraShots(number: states.count + 2)
-        report.append(appIconSheet(to: directory.appendingPathComponent(String(format: "%02d-app-icons.png", states.count + 3))))
+        report += await hawaraShots(number: Self.menuNumber + 1)
+        report.append(appIconSheet(to: directory.appendingPathComponent(String(format: "%02d-app-icons.png", Self.menuNumber + 2))))
         if let icons = controller.statusMenu?.items.first(where: { $0.title == "App-Icon" })?.submenu {
             report.append("Menü „App-Icon“: " + icons.items.filter { !$0.isSeparatorItem }.map {
                 ($0.state == .on ? "✓ " : "") + $0.title + ($0.image != nil ? " [Bild \(Int($0.image!.size.width)) pt]" : "")
@@ -88,6 +88,11 @@ struct ScreenshotRunner {
         fflush(stdout)
         NSApp.terminate(nil)
     }
+
+    /// Feste Nummern, damit die Bilder in der README nicht verrutschen: die zwölf Demos von v1/v2 sind 01–12,
+    /// Menüleiste, Hawara und App-Icons 13–15, alle späteren Demos (v3) ab 20.
+    static let menuNumber = 13
+    static func number(demoIndex n: Int) -> Int { n < 12 ? n + 1 : n + 8 }
 
     private func capturePanel() -> NSBitmapImageRep? {
         guard let view = controller.notchPanel.contentView else { return nil }

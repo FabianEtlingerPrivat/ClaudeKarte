@@ -73,6 +73,10 @@ final class AppController: NSObject {
     /// Klicks in anderen Apps (nur solange die Karte den Fokus hat).
     private var mouseMonitor: Any?
     private var focusTimer: Timer?
+    /// Ablage der Bildschirmfotos (`~/.claudekarte/shots`, 24 h).
+    private let shots = ShotStore(directory: ShotStore.defaultDirectory())
+    private var shotCleanupTimer: Timer?
+    private var shotRunning = false
     private var hawaraTimer: Timer?
     private var hawaraState: HawaraSprite.State?
     /// Beginn des aktuellen Zustands (Takt 0).
@@ -102,6 +106,7 @@ final class AppController: NSObject {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateGeometry() }
         }
+        startShotCleanup()
         if let demo = options.demo { showDemo(demo) }
         if let dir = options.screenshotsDir {
             Task { await ScreenshotRunner(controller: self, directory: dir).run() }
@@ -154,6 +159,10 @@ final class AppController: NSObject {
     // MARK: - Anzeige
 
     var currentDisplay: CardDisplay? {
+        // Eben selbst im Menü angefordert: kurz vor allem anderen (offene Karten bleiben in der Warteschlange).
+        if let shot = presentation.shot {
+            return .shot(shot)
+        }
         if let item = store.current {
             return .pending(item, index: store.currentIndex ?? 0, total: store.queue.count)
         }
@@ -183,7 +192,13 @@ final class AppController: NSObject {
             dismissFinished: { [weak self] in self?.store.dismissFinished() },
             reply: { [weak self] sid, text in self?.sendReply(sessionID: sid, text: text) },
             closeOverview: { [weak self] in self?.presentation.showOverview = false },
-            closeNotice: { [weak self] in self?.presentation.notice = nil }
+            closeNotice: { [weak self] in self?.presentation.notice = nil },
+            openURL: { [weak self] url in
+                self?.presentation.notice = nil
+                NSWorkspace.shared.open(url)
+            },
+            sendShot: { [weak self] note in self?.sendShot(note: note) },
+            cancelShot: { [weak self] in self?.cancelShot() }
         )
         let root = CardRootView(display: { [weak self] in self?.currentDisplay }, ui: ui, interaction: interaction,
                                 presentation: presentation, geometry: geometryModel, actions: actions)
@@ -459,6 +474,8 @@ final class AppController: NSObject {
             focusEvent(.cardsChanged(openCards: store.queue.count, displayChanged: true))
             if !presentation.keyboardFocus, panel.isKeyWindow { releaseFocus() }
             if display != nil { panel.orderFrontRegardless() }
+            // Das Feld „Was soll Claude sich ansehen?" bekommt die Tastatur sofort (der Nutzer hat es eben angefordert).
+            if case .shot? = display { panel.makeKeyAndOrderFront(nil) }
             scheduleFinishedTimeout(display)
         }
         // Keine offene Karte mehr: Tastatur zurück an die App vorn. Sonst bleibt der Fokus.
@@ -479,7 +496,8 @@ final class AppController: NSObject {
         switch display {
         case .finished: limit = 12
         case .overview: limit = 8
-        case .pending, .notice: return
+        case .notice(let notice) where notice.autoHide: limit = 8
+        case .pending, .notice, .shot: return
         }
         let start = Date()
         finishedTimer = Task { @MainActor [weak self] in
@@ -488,7 +506,11 @@ final class AppController: NSObject {
                 guard let self, self.currentDisplay?.key == key else { return }
                 if self.ui.isHovering || self.ui.isEditing || !self.ui.replyText.isEmpty { continue }
                 if Date().timeIntervalSince(start) > limit {
-                    if case .finished = display { self.store.dismissFinished() } else { self.presentation.showOverview = false }
+                    switch display {
+                    case .finished: self.store.dismissFinished()
+                    case .notice: self.presentation.notice = nil
+                    default: self.presentation.showOverview = false
+                    }
                     return
                 }
             }
@@ -598,6 +620,13 @@ final class AppController: NSObject {
         let overview = NSMenuItem(title: "Sitzungen unter der Notch zeigen", action: #selector(showOverviewAction), keyEquivalent: "")
         overview.target = self
         menu.addItem(overview)
+        let shotTarget = ShotPlan.target(store: store)
+        let shot = NSMenuItem(title: "Bildschirm an Claude schicken", action: #selector(shotAction), keyEquivalent: "")
+        shot.target = self
+        shot.subtitle = ShotPlan.subtitle(shotTarget)
+        shot.isEnabled = shotTarget != .none && !shotRunning
+        shot.toolTip = "Foto vom ganzen Bildschirm (ohne die Karte), nur auf Klick"
+        menu.addItem(shot)
         menu.addItem(.separator())
 
         let demo = NSMenu()
@@ -651,6 +680,96 @@ final class AppController: NSObject {
         return item
     }
 
+    // MARK: - Bildschirm an Claude
+
+    @objc private func shotAction() {
+        Task { await captureShot() }
+    }
+
+    /// Foto vom Bildschirm mit der Notch, dann das Feld „Was soll Claude sich ansehen?" (mit Mod)
+    /// bzw. Pfad und Bild in die Zwischenablage (ohne Mod). Nur auf Klick, nie automatisch.
+    private func captureShot() async {
+        guard !shotRunning else { return }
+        let target = ShotPlan.target(store: store)
+        guard target != .none else { return }
+        guard ScreenGrabber.hasPermission else {
+            ScreenGrabber.requestPermission()
+            presentation.notice = Notice(
+                title: "Recht „Bildschirmaufnahme“ fehlt",
+                message: "Systemeinstellungen → Datenschutz & Sicherheit → Bildschirm- & Systemaudioaufnahme: ClaudeKarte "
+                    + "einschalten und die App neu starten. Fotos gibt es nur auf Klick, nie automatisch.",
+                action: NoticeAction(title: "Einstellungen öffnen", url: ScreenGrabber.settingsURL))
+            return
+        }
+        shotRunning = true
+        defer {
+            shotRunning = false
+            rebuildMenu()
+        }
+        // Die Karte soll nicht im Bild sein (die eigenen Fenster sind zusätzlich ausgeschlossen).
+        releaseFocus()
+        panel.orderOut(nil)
+        try? await Task.sleep(for: .milliseconds(250))
+        let png: Data
+        let url: URL
+        do {
+            let screen = NotchPanel.notchScreen()
+            guard let displayID = ScreenGrabber.displayID(of: screen) else { throw ScreenGrabber.Failure.noDisplay }
+            png = try await ScreenGrabber.capturePNG(displayID: displayID, maxEdge: ShotPlan.maxEdge)
+            url = try shots.save(png: png, now: Date())
+        } catch {
+            panel.orderFrontRegardless()
+            presentation.notice = Notice(title: "Bildschirmfoto fehlgeschlagen", message: "\(error)", autoHide: true)
+            return
+        }
+        panel.orderFrontRegardless()
+        switch target {
+        case .send(let sid, let project):
+            presentation.shot = ShotDraft(url: url, sessionID: sid, project: project, preview: NSImage(data: png))
+        case .clipboard(let project):
+            copyShot(png: png, url: url, note: "", project: project)
+        case .none:
+            break
+        }
+    }
+
+    private func sendShot(note: String) {
+        guard let draft = presentation.shot else { return }
+        presentation.shot = nil
+        if draft.isDemo { return }
+        let text = ShotPlan.message(path: draft.url.path, note: note)
+        if store.sendReply(sessionID: draft.sessionID, text: text) { return }
+        // Der Mod ist inzwischen weg: dann wenigstens in die Zwischenablage.
+        if let png = try? Data(contentsOf: draft.url) {
+            copyShot(png: png, url: draft.url, note: note, project: draft.project)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    private func cancelShot() {
+        guard let draft = presentation.shot else { return }
+        presentation.shot = nil
+        // Nicht geschickt: das Foto gleich wieder löschen.
+        if !draft.isDemo { shots.remove(draft.url) }
+    }
+
+    private func copyShot(png: Data, url: URL, note: String, project: String) {
+        ScreenGrabber.copyToPasteboard(png: png, text: ShotPlan.message(path: url.path, note: note), url: url)
+        presentation.notice = Notice(title: "Bildschirmfoto in der Zwischenablage",
+                                     message: "Mit ⌘V in Claude einfügen (\(project) hat keinen verbundenen Mod).", autoHide: true)
+    }
+
+    /// Fotos älter als 24 h löschen: beim Start und dann stündlich.
+    private func startShotCleanup() {
+        let shots = self.shots
+        shots.cleanup(now: Date())
+        let timer = Timer(timeInterval: 3600, repeats: true) { _ in shots.cleanup(now: Date()) }
+        timer.tolerance = 60
+        RunLoop.main.add(timer, forMode: .common)
+        shotCleanupTimer = timer
+    }
+
     // MARK: - Demo
 
     static let demoEntries: [(String, String)] = [
@@ -666,6 +785,7 @@ final class AppController: NSObject {
         ("frage-abbrechen", "Demo Frage mit Abbrechen und Tastatur"),
         ("freigabe-stoppen", "Demo Freigabe mit Stoppen und Tastatur"),
         ("blaettern", "Demo Blättern (3 Projekte)"),
+        ("bildschirm", "Demo Bildschirm an Claude"),
     ]
 
     @objc private func demoAction(_ sender: NSMenuItem) {
@@ -699,6 +819,7 @@ final class AppController: NSObject {
         }
         demoSessions.removeAll()
         presentation.showOverview = false
+        if presentation.shot?.isDemo == true { presentation.shot = nil }
     }
 
     func showDemo(_ key: String) {
@@ -794,6 +915,10 @@ final class AppController: NSObject {
             store.receiveStatus(ev(a.0, a.1, .userPromptSubmit))
             store.receiveStatus(ev(a.0, a.1, .preToolUse) { $0.toolName = "Bash"; $0.toolInput = .object(["command": .string("swift test")]) })
             presentation.showOverview = true
+        case "bildschirm":
+            store.receiveStatus(input(.sessionStart))
+            presentation.shot = ShotDraft(url: shots.directory.appendingPathComponent(shots.fileName(for: Date())), sessionID: sid,
+                                          project: TextTools.projectName(cwd: cwd), preview: nil, isDemo: true)
         default:
             break
         }

@@ -177,3 +177,18 @@ Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Cod
 - [ ] Mit Fokus Enter auf *Halten zum Erlauben* halten und dabei in eine andere App klicken: Es wird **nicht** erlaubt (wie in 11.)
 - [ ] Nach jedem Abgeben steht dieselbe App vorn wie vorher (Menüleiste zeigt sie), kein Fenster springt nach vorn
 - [ ] Falls in einem Fall die Tasten trotzdem hängen bleiben: Log-Zeilen hier einfügen. Möglicher nächster Schritt wäre, statt `activate(options: [])` die App kurz über `NSApp.hide` / `unhideWithoutActivation` freizugeben
+
+### 14. Bildschirm an Claude (B)
+
+- [ ] Menü zeigt *Bildschirm an Claude schicken* mit Untertitel „an <Projekt> (zuletzt aktiv)“. Ohne laufende Sitzung ist der Punkt ausgegraut („keine Claude-Sitzung“)
+- [ ] Erster Klick ohne Recht: Hinweiskarte „Recht „Bildschirmaufnahme“ fehlt“, *Einstellungen öffnen* führt zur richtigen Seite. ClaudeKarte einschalten, App neu starten. (Achtung: Jeder neue ad-hoc-signierte Build gilt für macOS als neue App, das Recht muss dann evtl. neu erteilt werden)
+- [ ] Mit Recht, Terminal-Sitzung mit Mod: Klick → kurz nichts, dann unter der Notch das Feld „Was soll Claude sich ansehen?“ mit Vorschau. Die Karte selbst und der Hawara sind **nicht** auf dem Foto
+- [ ] Text tippen (Cursor steht schon im Feld), Enter: In der Sitzung erscheint „Schau dir dieses Bildschirmfoto an: …/shots/<Datum>.png“ plus Text, Claude öffnet das Bild mit Read und beschreibt, was darauf ist
+- [ ] Ohne Text Enter: nur die erste Zeile mit dem Pfad
+- [ ] Esc im Feld bzw. ✕: Feld weg, die Datei in `~/.claudekarte/shots` ist gelöscht
+- [ ] Nach dem Schicken landet Tippen wieder in der App vorn (Fokus aus Abschnitt 13)
+- [ ] `ls -la ~/.claudekarte/shots`: Ordner `drwx------`, Dateien `-rw-------`, Bild höchstens 1568 px an der langen Kante (`sips -g pixelWidth -g pixelHeight <Datei>`)
+- [ ] Sitzung **ohne** Mod als zuletzt aktive (z. B. VS-Code-Panel): Untertitel „<Projekt> ohne Mod: Pfad und Bild in die Zwischenablage“. Klick → Hinweis „Bildschirmfoto in der Zwischenablage“ (verschwindet nach 8 s). ⌘V im Terminal fügt den Text mit Pfad ein, ⌘V im VS-Code-Panel: Bild oder Text? Notieren
+- [ ] **Zu prüfen laut Plan:** Läuft der Mod `karte-send` in der VS-Code-Erweiterung? (Fertig-Karte einer Panel-Sitzung zeigt das Antwortfeld = ja.) Ergebnis hier notieren
+- [ ] Aufräumen: Eine Datei auf alt setzen (`touch -t 202601010000 ~/.claudekarte/shots/<Datei>`), App neu starten: Die Datei ist weg, neuere bleiben
+- [ ] Menü → Demo → *Demo Bildschirm an Claude*: Feld ohne Vorschau, Enter schließt es, nichts wird geschickt
