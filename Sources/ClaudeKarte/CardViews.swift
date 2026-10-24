@@ -39,6 +39,16 @@ final class PresentationState {
     var hotKeyDisplay: String?
     /// Ein Bildschirmfoto wartet auf „Was soll Claude sich ansehen?".
     var shot: ShotDraft?
+    /// „Nicht stören" ist gerade an: Karten klappen nicht von selbst auf (v3).
+    var quiet = false
+    /// Trotz „Nicht stören" zeigen (Klick im Menü oder Kürzel), bis keine Karte mehr offen ist.
+    var revealed = false
+    /// Fertig-Karte, die gezeigt werden darf (das Fenster der Sitzung ist nicht schon vorn).
+    var allowedFinishedID: UUID?
+    /// Erinnerung: Der Rand leuchtet gerade orange (v3).
+    var pulse = false
+    /// „Bewegung reduzieren": nur Farbwechsel, kein weiches Pulsieren.
+    var reduceMotion = false
 }
 
 /// Hinweis der App selbst (bleibt stehen, bis er geschlossen wird, außer `autoHide`).
@@ -156,6 +166,15 @@ struct CardRootView: View {
                 shape.stroke(FocusGlow.color, lineWidth: 3)
             }
         }
+        .overlay {
+            // Erinnerung (v3): Eine Karte wartet seit 2 min, der Rand leuchtet 1 s orange.
+            if presentation.pulse, current?.pendingID != nil {
+                let shape = CardShape(ear: Layout.earRadius, bottom: Layout.bottomRadius)
+                shape.stroke(StatusTone.waiting.color.opacity(0.4), lineWidth: 10).blur(radius: 4)
+                shape.stroke(StatusTone.waiting.color, lineWidth: 3)
+            }
+        }
+        .animation(presentation.reduceMotion ? nil : .easeInOut(duration: 0.3), value: presentation.pulse)
         .clipShape(CardShape(ear: expanded ? Layout.earRadius : 0, bottom: expanded ? Layout.bottomRadius : 8))
         .opacity(expanded || geometry.hasNotch ? 1 : 0)
         .onHover { ui.isHovering = $0 }

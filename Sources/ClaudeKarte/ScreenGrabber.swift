@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import KarteCore
 import ScreenCaptureKit
 
@@ -40,13 +41,18 @@ enum ScreenGrabber {
         config.height = size.height
         config.showsCursor = false
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+        // PNG mit ImageIO (läuft ohne AppKit, also nicht auf dem Main Actor).
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data as CFMutableData, "public.png" as CFString, 1, nil) else {
             throw Failure.encoding
         }
-        return data
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw Failure.encoding }
+        return data as Data
     }
 
     /// Kennung des Bildschirms für ScreenCaptureKit.
+    @MainActor
     static func displayID(of screen: NSScreen) -> CGDirectDisplayID? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }

@@ -251,3 +251,23 @@ Dann mit dem neuen Build, je einmal mit **Terminal.app** und einmal mit **VS Cod
 - [ ] **Zu prüfen laut Plan:** Führt die VS-Code-Erweiterung die Statuszeile aus? Wenn nicht, kommen die Werte nur aus Terminal-Sitzungen (notieren)
 - [ ] Hast du schon eine eigene Statuszeile, bricht `--with-statusline` ab und ändert nichts
 - [ ] `scripts/uninstall.sh --apply` entfernt die Statuszeile wieder
+
+### 20. Nicht stören (H)
+
+- [ ] Menü → *Nicht stören: aus* → *1 Stunde*: Titel „Nicht stören: an bis HH:MM“ mit Haken. Freigabe auslösen: Die Karte klappt **nicht** auf, der Hawara wird orange mit Zahl
+- [ ] Menü zeigt oben „1 zurückgehalten (Nicht stören) – zeigen“; Klick darauf (oder auf die Karte im Menü, oder ⌃⌥Leertaste) zeigt die Karte
+- [ ] Nichts entschieden und 10 min gewartet: Claude Code fragt selbst (Fail-open), die Karte verschwindet
+- [ ] Fertig-Karten erscheinen während „Nicht stören“ nicht
+- [ ] *Aus*: Wartende Karten klappen sofort auf. *Bis morgen 7:00* zeigt die richtige Zeit
+- [ ] Keynote (oder PowerPoint) im Präsentationsmodus auf dem Bildschirm mit der Notch bzw. am Beamer: Titel „Nicht stören: an (Präsentation)“, Karten bleiben zu. Nach dem Beenden der Präsentation klappen sie auf. Keynote im normalen Fenster: keine Ruhe
+- [ ] Canva-Desktop-App im Präsentationsmodus ebenso (Canva im Browser wird nicht erkannt)
+- [ ] macOS-Fokus: nur mit `--focus-status` gestartet. Fragt macOS nach dem Recht „Fokus-Status“? Wird der Fokus erkannt? (Apple gibt den Status nur Apps mit der Berechtigung „Communication Notifications“; mit ad-hoc-Signatur vermutlich nicht. Ergebnis notieren)
+- [ ] Fenster der Sitzung schon vorn: Terminal-Tab der Sitzung vorn (und Recht „Automation → Terminal“ erteilt, siehe 17), Claude wird fertig: **keine** Fertig-Karte. Anderer Tab vorn: Fertig-Karte kommt. VS Code vorn mit dem Ordner der Sitzung: keine Fertig-Karte nur, wenn das Recht „Bildschirmaufnahme“ erteilt ist (Fenstertitel), sonst kommt sie
+
+### 21. Erinnerung ohne Ton (I)
+
+- [ ] Freigabe offen lassen: Nach 2 min leuchtet der Rand der Karte 1 s orange, dann alle 2 min wieder. Kein Ton
+- [ ] Gleichzeitig winkt der Hawara in der Menüleiste doppelt so schnell; nach der Entscheidung wieder normal
+- [ ] *Bewegung reduzieren* an: Der Rand wechselt nur kurz die Farbe (kein weiches Aufleuchten), der Hawara steht still
+- [ ] Während „Nicht stören“: kein Leuchten, normales Winken
+- [ ] CPU im Leerlauf weiter unter 0,5 % (`scripts/cpu.py`), auch mit einer Karte, die seit 2 min wartet (Zahl notieren)

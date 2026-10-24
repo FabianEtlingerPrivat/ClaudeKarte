@@ -14,6 +14,9 @@ struct LaunchOptions {
     var reduceMotion = false
     /// Fokus-Ereignisse mit Key-Window und App vorn nach stderr schreiben (Handtest „Tippen in anderen Apps").
     var debugFocus = false
+    /// „Nicht stören" auch während eines macOS-Fokus (INFocusStatusCenter; braucht ein Recht, das eine
+    /// ad hoc signierte App womöglich nicht bekommt, darum nur auf Wunsch).
+    var focusStatus = false
 
     static func parse(_ args: [String], environment: [String: String]) -> LaunchOptions {
         var o = LaunchOptions()
@@ -32,6 +35,8 @@ struct LaunchOptions {
                 o.reduceMotion = true
             case "--debug-focus":
                 o.debugFocus = true
+            case "--focus-status":
+                o.focusStatus = true
             case "--screenshots" where i + 1 < args.count:
                 o.screenshotsDir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
                 i += 1
@@ -77,6 +82,16 @@ final class AppController: NSObject {
     private let shots = ShotStore(directory: ShotStore.defaultDirectory())
     private var shotCleanupTimer: Timer?
     private var shotRunning = false
+    /// „Nicht stören" (v3): von Hand bis wann, und der zuletzt bestimmte Grund.
+    private var quietMode = QuietMode()
+    private var quietReason: QuietMode.Reason?
+    private var quietTimer: Timer?
+    private var focusPollTimer: Timer?
+    private var reminderTimer: Timer?
+    /// Fertig-Karte, für die gerade geprüft wird, ob das Fenster der Sitzung schon vorn ist.
+    private var checkingFinishedID: UUID?
+    private var lastQueueCount = 0
+    private var lastFinishedID: UUID?
     private var hawaraTimer: Timer?
     private var hawaraState: HawaraSprite.State?
     /// Beginn des aktuellen Zustands (Takt 0).
@@ -107,6 +122,7 @@ final class AppController: NSObject {
             MainActor.assumeIsolated { self?.updateGeometry() }
         }
         startShotCleanup()
+        setupQuiet()
         if let demo = options.demo { showDemo(demo) }
         if let dir = options.screenshotsDir {
             Task { await ScreenshotRunner(controller: self, directory: dir).run() }
@@ -163,13 +179,15 @@ final class AppController: NSObject {
         if let shot = presentation.shot {
             return .shot(shot)
         }
-        if let item = store.current {
+        // „Nicht stören": Fragen und Freigaben klappen nicht auf (der Hawara zeigt sie), außer auf Klick.
+        if let item = store.current, !presentation.quiet || presentation.revealed {
             return .pending(item, index: store.currentIndex ?? 0, total: store.queue.count)
         }
         if let notice = presentation.notice {
             return .notice(notice)
         }
-        if let f = store.finished {
+        // Fertig-Karte erst nach der Prüfung, ob das Fenster der Sitzung schon vorn ist; nie während „Nicht stören".
+        if let f = store.finished, presentation.allowedFinishedID == f.id, !presentation.quiet {
             let connected = store.isModConnected(sessionID: f.sessionID) || demoSessions.contains(f.sessionID)
             return .finished(f, modConnected: connected)
         }
@@ -277,6 +295,8 @@ final class AppController: NSObject {
     }
 
     private func hotKeyPressed() {
+        // Während „Nicht stören" holt das Kürzel die zurückgehaltene Karte nach vorn.
+        if presentation.quiet, store.current != nil, !focus.isKeyboardFocus { presentation.revealed = true }
         focusEvent(.hotKey(hasCard: store.current != nil))
     }
 
@@ -468,6 +488,14 @@ final class AppController: NSObject {
     }
 
     private func storeChanged() {
+        // Neue Karte oder neue Fertig-Karte: „Nicht stören" neu bestimmen (Präsentation, Fokus).
+        if store.queue.count != lastQueueCount || store.finished?.id != lastFinishedID {
+            lastQueueCount = store.queue.count
+            lastFinishedID = store.finished?.id
+            refreshQuiet()
+        }
+        if store.queue.isEmpty, presentation.revealed { presentation.revealed = false }
+        if let f = store.finished, presentation.allowedFinishedID != f.id, checkingFinishedID != f.id { checkFinished(f) }
         let display = currentDisplay
         let key = display?.key
         if key != lastDisplayKey {
@@ -488,6 +516,7 @@ final class AppController: NSObject {
         // Keine offene Karte mehr: Tastatur zurück an die App vorn. Sonst bleibt der Fokus.
         if store.queue.isEmpty, presentation.keyboardFocus { releaseFocus() }
         interaction.prune()
+        scheduleReminder()
         updateStatusIcon()
         rebuildMenu()
     }
@@ -552,8 +581,12 @@ final class AppController: NSObject {
             hawaraStart = now
         }
         let still = options.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Erinnerung (v3): Wartet eine Karte seit 2 min, winkt der Hawara doppelt so schnell (nicht bei „Nicht stören").
+        let waitingSince = presentation.quiet ? nil : store.queue.first?.createdAt
+        let overdue = waitingSince.map { Reminder.isOverdue(since: $0, now: now) } ?? false
+        let tick = Reminder.hawaraTick(overdue: overdue)
         // Kleiner Zuschlag, damit ein pünktlich feuernder Timer nicht knapp vor dem neuen Takt landet.
-        let t = hawaraOverride?.t ?? (still ? 0 : Int((now.timeIntervalSince(hawaraStart) + 0.005) / HawaraSprite.tick))
+        let t = hawaraOverride?.t ?? (still ? 0 : Int((now.timeIntervalSince(hawaraStart) + 0.005) / tick))
         let frame = HawaraSprite.frame(state, t: t)
         let badge = frame.isAccent ? model.badge : nil
         guard let button = statusItem?.button else { return }
@@ -572,7 +605,12 @@ final class AppController: NSObject {
         guard hawaraOverride == nil else { return }
         var fire: Date?
         if !still, let next = HawaraSprite.nextChange(state, after: t) {
-            fire = hawaraStart.addingTimeInterval(Double(next) * HawaraSprite.tick)
+            fire = hawaraStart.addingTimeInterval(Double(next) * tick)
+        }
+        // Zum Zeitpunkt, an dem die Erinnerung beginnt, den Takt umstellen.
+        if !still, !overdue, let since = waitingSince {
+            let start = since.addingTimeInterval(Reminder.interval)
+            fire = min(fire ?? start, start)
         }
         if state == .done, let stop = store.lastStopAt {
             let end = stop.addingTimeInterval(HawaraSprite.doneDuration)
@@ -615,6 +653,12 @@ final class AppController: NSObject {
         addUsageLines(to: menu)
 
         let model = MenuModel.make(store: store)
+        if presentation.quiet, !presentation.revealed, model.pendingCount > 0 {
+            let reveal = NSMenuItem(title: "\(model.pendingCount) zurückgehalten (Nicht stören) – zeigen", action: #selector(revealAction),
+                                    keyEquivalent: "")
+            reveal.target = self
+            menu.addItem(reveal)
+        }
         if model.sessions.isEmpty {
             info("Keine Sitzungen")
         }
@@ -641,6 +685,7 @@ final class AppController: NSObject {
         let overview = NSMenuItem(title: "Sitzungen unter der Notch zeigen", action: #selector(showOverviewAction), keyEquivalent: "")
         overview.target = self
         menu.addItem(overview)
+        menu.addItem(quietMenuItem())
         let shotTarget = ShotPlan.target(store: store)
         let shot = NSMenuItem(title: "Bildschirm an Claude schicken", action: #selector(shotAction), keyEquivalent: "")
         shot.target = self
@@ -721,6 +766,151 @@ final class AppController: NSObject {
         let item = NSMenuItem(title: "App-Icon", action: nil, keyEquivalent: "")
         item.submenu = sub
         return item
+    }
+
+    // MARK: - Nicht stören und Erinnerung
+
+    private func setupQuiet() {
+        presentation.reduceMotion = options.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let center = NSWorkspace.shared.notificationCenter
+        // App-Wechsel und Wechsel des Space (Vollbild-Präsentation an/aus): neu bestimmen, ohne ständig nachzusehen.
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshQuiet() }
+            }
+        }
+        center.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.presentation.reduceMotion = self.options.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            }
+        }
+        if options.focusStatus {
+            QuietWatcher.requestFocusAuthorization()
+            // Für den Fokus-Status gibt es keine Mitteilung: alle 30 s nachsehen.
+            let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshQuiet() }
+            }
+            timer.tolerance = 5
+            RunLoop.main.add(timer, forMode: .common)
+            focusPollTimer = timer
+        }
+        refreshQuiet()
+    }
+
+    /// Bestimmt „Nicht stören" neu (von Hand, Präsentation, Fokus) und plant das Ende der Hand-Ruhe.
+    private func refreshQuiet() {
+        let presenting = QuietWatcher.isPresenting()
+        let focusActive = options.focusStatus && QuietWatcher.isFocusActive
+        let now = Date()
+        quietReason = quietMode.reason(now: now, focusActive: focusActive, presenting: presenting)
+        let quiet = quietReason != nil
+        if presentation.quiet != quiet { presentation.quiet = quiet }
+        quietTimer?.invalidate()
+        quietTimer = nil
+        if let until = quietMode.manualUntil, until > now {
+            let timer = Timer(fire: until.addingTimeInterval(0.5), interval: 0, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshQuiet() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            quietTimer = timer
+        } else if quietMode.manualUntil != nil {
+            quietMode.manualUntil = nil
+        }
+    }
+
+    private func quietMenuItem() -> NSMenuItem {
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        let manual = quietMode.manualUntil.map { $0 > Date() } ?? false
+        for (title, action) in [("1 Stunde", #selector(quietHourAction)), ("Bis morgen 7:00", #selector(quietMorningAction))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            sub.addItem(item)
+        }
+        let off = NSMenuItem(title: "Aus", action: #selector(quietOffAction), keyEquivalent: "")
+        off.target = self
+        off.isEnabled = manual
+        sub.addItem(off)
+        sub.addItem(.separator())
+        for line in ["Automatisch an während einer Präsentation im Vollbild (Keynote, PowerPoint, Canva)",
+                     options.focusStatus ? "… und während eines macOS-Fokus" : "macOS-Fokus: nur mit --focus-status (Recht nötig)"] {
+            let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            sub.addItem(item)
+        }
+        let item = NSMenuItem(title: QuietMode.menuTitle(quietReason), action: nil, keyEquivalent: "")
+        item.submenu = sub
+        item.state = quietReason != nil ? .on : .off
+        return item
+    }
+
+    @objc private func quietHourAction() {
+        quietMode.manualUntil = QuietMode.oneHour(from: Date())
+        refreshQuiet()
+    }
+
+    @objc private func quietMorningAction() {
+        quietMode.manualUntil = QuietMode.nextMorning(after: Date())
+        refreshQuiet()
+    }
+
+    @objc private func quietOffAction() {
+        quietMode.manualUntil = nil
+        refreshQuiet()
+    }
+
+    @objc private func revealAction() {
+        presentation.revealed = true
+        presentation.showOverview = false
+        panel.orderFrontRegardless()
+    }
+
+    /// Fertig-Karte nur, wenn das Fenster der Sitzung nicht schon vorn ist (im Zweifel zeigen).
+    private func checkFinished(_ card: FinishedCard) {
+        if demoSessions.contains(card.sessionID) || options.screenshotsDir != nil {
+            presentation.allowedFinishedID = card.id
+            return
+        }
+        checkingFinishedID = card.id
+        let cwd = store.sessions[card.sessionID]?.cwd
+        Task {
+            let processes = await WindowJumper.snapshot()
+            let host = JumpPlanner.target(cwd: cwd, processes: processes)
+            let front = NSWorkspace.shared.frontmostApplication
+            var tty: String?
+            var title: String?
+            if front?.bundleIdentifier == host.bundleID {
+                if case .terminalTab = host { tty = QuietWatcher.frontTerminalTTY() }
+                if case .vscode = host, let pid = front?.processIdentifier { title = QuietWatcher.frontWindowTitle(pid: pid) }
+            }
+            let suppress = FinishedSuppression.suppress(host: host, frontBundleID: front?.bundleIdentifier, frontTTY: tty, frontWindowTitle: title)
+            if checkingFinishedID == card.id { checkingFinishedID = nil }
+            if !suppress, store.finished?.id == card.id { presentation.allowedFinishedID = card.id }
+        }
+    }
+
+    /// Erinnerung ohne Ton: Wartet die älteste Karte 2 min, leuchtet der Rand 1 s orange, alle 2 min wieder.
+    private func scheduleReminder() {
+        reminderTimer?.invalidate()
+        reminderTimer = nil
+        // Nicht während „Nicht stören" (wie beim Hawara).
+        guard !presentation.quiet, let since = store.queue.first?.createdAt else {
+            if presentation.pulse { presentation.pulse = false }
+            return
+        }
+        let now = Date()
+        let pulse = Reminder.isPulsing(since: since, now: now)
+        if presentation.pulse != pulse { presentation.pulse = pulse }
+        let timer = Timer(fire: Reminder.nextChange(since: since, now: now), interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.scheduleReminder()
+                self?.updateStatusIcon()
+            }
+        }
+        timer.tolerance = 0.05
+        RunLoop.main.add(timer, forMode: .common)
+        reminderTimer = timer
     }
 
     // MARK: - Zurückspringen
@@ -871,6 +1061,8 @@ final class AppController: NSObject {
     @objc private func selectCardAction(_ sender: NSMenuItem) {
         guard let text = sender.representedObject as? String, let id = UUID(uuidString: text), store.select(id) else { return }
         presentation.showOverview = false
+        // Auch während „Nicht stören": ein Klick zeigt die Karte.
+        presentation.revealed = true
         panel.orderFrontRegardless()
     }
 
