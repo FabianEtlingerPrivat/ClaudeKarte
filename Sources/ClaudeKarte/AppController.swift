@@ -161,7 +161,8 @@ final class AppController: NSObject {
             return
         }
         let modAuth = ModAuth(token: token)
-        let router = HookRouter(store: store, testAPIEnabled: options.testAPI, modAuth: modAuth, interaction: interaction)
+        let router = HookRouter(store: store, testAPIEnabled: options.testAPI, modAuth: modAuth, interaction: interaction,
+                                ignored: .standard())
         let server = HookServer(config: HookServerConfig(port: options.port, token: token), handler: router, modAuth: modAuth)
         do {
             try server.start()

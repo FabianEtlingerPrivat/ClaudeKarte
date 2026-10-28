@@ -39,6 +39,8 @@ Neu in v3 (Branch `v3`, auf dem Mac noch zu bauen und zu prüfen, siehe [ABNAHME
 14. **Nicht stören:** 1 Stunde, bis morgen 7:00, automatisch während einer Präsentation im Vollbild. Karten klappen dann nicht auf, der Hawara zeigt sie trotzdem. Ist das Fenster der Sitzung schon vorn, kommt keine Fertig-Karte.
 15. **Erinnerung ohne Ton:** Wartet eine Karte 2 min, leuchtet ihr Rand kurz orange, und der Hawara winkt doppelt so schnell.
 
+16. **OpenBot ausgeblendet:** Sitzungen mit Arbeitsordner unter `~/OpenBot/` (die Agenten von OpenBot laden die globalen Hooks mit) bekommen weder Karte noch Status. Bei Freigaben und Fragen antwortet die App leer, OpenBot entscheidet wie sonst selbst (`IgnoredProjects` in KarteCore).
+
 ## Tastatur
 
 Tasten landen **nur** auf der Karte, wenn du sie mit **⌃⌥Leertaste** holst (oder in ein Textfeld der Karte klickst). Dann bekommt die Karte einen blauen Leuchtrand. Die App, mit der du gerade arbeitest, bleibt vorn. Ohne das Kürzel bleibt dein Tippen im Terminal, ein Klick auf einen Knopf der Karte holt keinen Tastatur-Fokus. Sobald keine Karte mehr offen ist, gibt die Karte den Fokus ab, und die Tastatur gehört wieder dem Terminal. Sind noch Karten offen, bleibt der Fokus. Nochmals ⌃⌥Leertaste gibt ihn sofort ab.

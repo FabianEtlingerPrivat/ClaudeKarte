@@ -16,12 +16,16 @@ public final class HookRouter: HookRequestHandler, @unchecked Sendable {
     public let modAuth: ModAuth?
     /// Bedienzustand der Karten; die Test-Aktion `key` läuft hier durch wie die echte Tastatur.
     private let interaction: CardInteraction?
+    /// Sitzungen aus diesen Ordnern (OpenBot-Agenten) bekommen weder Karte noch Status.
+    private let ignored: IgnoredProjects
 
-    public init(store: KarteStore, testAPIEnabled: Bool = false, modAuth: ModAuth? = nil, interaction: CardInteraction? = nil) {
+    public init(store: KarteStore, testAPIEnabled: Bool = false, modAuth: ModAuth? = nil, interaction: CardInteraction? = nil,
+                ignored: IgnoredProjects = .none) {
         self.store = store
         self.testAPIEnabled = testAPIEnabled
         self.modAuth = modAuth
         self.interaction = interaction
+        self.ignored = ignored
     }
 
     public func handle(_ request: HTTPRequest, sink: ResponseSink) {
@@ -54,6 +58,11 @@ public final class HookRouter: HookRequestHandler, @unchecked Sendable {
         } catch {
             // Nicht-2xx: Claude Code wertet das als nicht-blockierenden Fehler und macht normal weiter.
             sink.send(HTTPResponse(status: 422))
+            return
+        }
+        if ignored.contains(cwd: input.cwd) {
+            // Leere Antwort: Claude Code entscheidet wie ohne Hook (bei OpenBot dessen eigene Freigabe).
+            sink.send(.ok)
             return
         }
         switch request.path {
