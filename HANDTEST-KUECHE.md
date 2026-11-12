@@ -7,6 +7,7 @@ Hier steht, was sich automatisch **nicht** prüfen ließ. Hake ab, was klappt, u
 > - Die App ist mit `scripts/build.sh` gebaut und in `/Applications` installiert. Die alte v3-App liegt in `.work/app-backup-20261112-122039/`
 > - Eine Küche-Probe in der echten App hat im Testordner `.work/kueche-probe` „Sparsam“ und danach „Sous Chef → hoch“ angeklickt. Das Menü zeigte dann „Küche · Eigenes“. In der Kopie deiner settings.json haben sich nur `model`, `advisorModel` und `modelSettings` geändert
 > - Erstes echtes Anrichten nach deinem Ok: Preset Ausgewogen. Die Sicherung liegt in `~/.claude/sous-chef/sicherungen/20261112-122132/settings.json`
+> - Danach hast du entschieden, den Berater vorerst auszuschalten, wegen OpenBot (Punkt 5 unten). Seitdem ist `"advisorModel": "off"` gesetzt und die Küche zeigt „Eigenes“. Wieder einschalten: Küche → Berater → Fable 5.2, wenn OpenBot geklärt ist
 > - Terminal-`claude` ist auf 2.1.322 aktualisiert. Die VS-Code-Erweiterung 2.1.322 ist installiert, das offene Fenster lief aber noch mit 2.1.319
 >
 > **Ergebnis der Tests aus Schritt 5** (echte Aufrufe mit claude 2.1.322):
@@ -34,7 +35,7 @@ Hier steht, was sich automatisch **nicht** prüfen ließ. Hake ab, was klappt, u
 
 ## 2. Menü „Küche“
 
-- [ ] Im Menü steht „Küche · Ausgewogen“. Darunter: Presets mit Haken bei Ausgewogen, „Als Preset speichern …“, dann die 6 Rollen mit Modell und Aufwand und die Zeile „Diese Woche: …“
+- [ ] Im Menü steht „Küche · Eigenes“ (Berater ist aus). Darunter: Presets mit „✓ Eigenes“, „Als Preset speichern …“, dann die 6 Rollen mit Modell und Aufwand und die Zeile „Diese Woche: …“
 - [ ] „Diese Woche“ zeigt Anteile (z. B. „Opus 80 % · Sonnet 15 % · Haiku 5 %“). Direkt nach dem Start steht dort ein paar Minuten lang „wird im Hintergrund gelesen …“
 - [ ] Preset „Sparsam“ anklicken: Beim nächsten Öffnen steht „Küche · Sparsam“. `~/.claude/agents/koch.md` enthält `model: haiku`, und `~/.claude/settings.json` hat `"model": "haiku"` und `"advisorModel": "opus"`
 - [ ] Rolle ändern: Prüfer → Modell → Opus 5.5. Danach steht „Küche · Eigenes“ und unter Presets „✓ Eigenes“ (grau)
