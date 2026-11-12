@@ -85,7 +85,7 @@ Das Menü zeigt unter *App-Icon* (nur mit ⌥ beim Öffnen) alle vier und welche
 
 ### Sitzungen und Testmodus
 
-Im Menü stehen nur Sitzungen, die arbeiten, auf dich warten oder seit höchstens 30 Minuten fertig sind (dazu jede Sitzung mit offener Karte). Sitzungen im Zustand „bereit“ stehen nicht da. „+ N weitere Sitzungen“ zählt nur sichtbare. *Demo* und *App-Icon* erscheinen nur, wenn beim Öffnen des Menüs ⌥ gedrückt ist.
+Im Menü stehen nur Sitzungen, die arbeiten, auf dich warten oder seit höchstens 30 Minuten fertig sind (die Leerlauf-Meldung `idle_prompt` etwa 60 s nach dem letzten Zug zählt dafür nicht als Warten) (dazu jede Sitzung mit offener Karte). Sitzungen im Zustand „bereit“ stehen nicht da. „+ N weitere Sitzungen“ zählt nur sichtbare. *Demo* und *App-Icon* erscheinen nur, wenn beim Öffnen des Menüs ⌥ gedrückt ist.
 
 ### Küche (Sous Chef)
 

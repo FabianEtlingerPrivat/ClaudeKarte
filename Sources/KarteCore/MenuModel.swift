@@ -50,12 +50,14 @@ public struct MenuModel: Sendable, Equatable {
     }
 
     /// Ob eine Sitzung ohne offene Karte im Menü steht: „arbeitet" und „wartet" immer,
-    /// „fertig" nur `doneVisibleFor` lang nach dem letzten Ereignis, „bereit" nie.
+    /// „fertig" nur `doneVisibleFor` lang nach dem Stop, „bereit" nie. Wartet sie nur wegen der
+    /// Leerlauf-Meldung (`idle_prompt`), gilt der Zustand davor.
     public static func isListed(_ info: SessionInfo, now: Date) -> Bool {
-        switch info.phase {
-        case .working, .waiting: true
-        case .done: now.timeIntervalSince(info.lastActivity) < doneVisibleFor
-        case .idle: false
+        let phase = info.phase == .waiting ? (info.idlePromptFrom ?? .waiting) : info.phase
+        switch phase {
+        case .working, .waiting: return true
+        case .done: return now.timeIntervalSince(info.doneAt ?? info.lastActivity) < doneVisibleFor
+        case .idle: return false
         }
     }
 

@@ -3,7 +3,7 @@
 Hier steht, was sich automatisch **nicht** prüfen ließ. Hake ab, was klappt, und schreib Abweichungen direkt darunter.
 
 > **Stand 2026-11-12 (Branch `kueche`, nicht gepusht):**
-> - 335 Swift-Tests grün (310 alte + 25 neue) und 79 Python-Tests grün, davon 35 für Anrichten
+> - 338 Swift-Tests grün (310 alte + 28 neue) und 79 Python-Tests grün, davon 35 für Anrichten
 > - Die App ist mit `scripts/build.sh` gebaut und in `/Applications` installiert. Die alte v3-App liegt in `.work/app-backup-20261112-122039/`
 > - Eine Küche-Probe in der echten App hat im Testordner `.work/kueche-probe` „Sparsam“ und danach „Sous Chef → hoch“ angeklickt. Das Menü zeigte dann „Küche · Eigenes“. In der Kopie deiner settings.json haben sich nur `model`, `advisorModel` und `modelSettings` geändert
 > - Erstes echtes Anrichten nach deinem Ok: Preset Ausgewogen. Die Sicherung liegt in `~/.claude/sous-chef/sicherungen/20261112-122132/settings.json`
@@ -12,12 +12,14 @@ Hier steht, was sich automatisch **nicht** prüfen ließ. Hake ab, was klappt, u
 > **Ergebnis der Tests aus Schritt 5** (echte Aufrufe mit claude 2.1.322):
 > 1. Sonnet als Hauptmodell mit Fable als Berater geht. Fable wurde wirklich gefragt. Jeder Aufruf schickt aber den ganzen Verlauf mit (im Test 35K Tokens, ca. 0,30 $). Darum soll /sous-chef den Berater sparsam einsetzen.
 > 2. Ein Skill mit `model: fable` läuft wirklich auf Fable (`claude-fable-5-2`), aber nur bis zu deinem nächsten Prompt.
-> 3. `model` und `advisorModel` gelten erst ab der nächsten Sitzung (Berater auch nach `/clear`). Agents und Skills gelten sofort, nur der allererste Agent in einem neuen `~/.claude/agents` braucht einmal einen Neustart.
+> 3. `model` gilt erst ab der nächsten Sitzung. Beim Berater gilt **an/aus sofort**, auch in laufenden Sitzungen: Direkt nach dem ersten Anrichten hatte die laufende Sitzung das advisor-Werkzeug. Ein **Wechsel** des Berater-Modells gilt erst nach `/clear` oder `/compact`. Agents und Skills gelten sofort, nur der allererste Agent in einem neuen `~/.claude/agents` braucht einmal einen Neustart.
 > 4. Berater „aus“ wird als `"advisorModel": "off"` geschrieben. Ohne den Schlüssel nimmt Claude Code Opus als Berater.
+> 5. `advisorModel` gilt für **jede** Claude-Code-Sitzung, auch für OpenBot. OpenBot startet mit `--model haiku --effort low` und Claude 2.1.312. Dort heißt `fable` noch Fable 5.1 (10/50 $).
+> 6. Sparsam und Volle Power hat Claude selbst besetzt (vorgegeben war nur Ausgewogen). Ändern geht über `kueche/brigade.json`. Die Tests prüfen nur, dass dabei kein Berater schwächer ist als der Sous Chef.
 
 ## 0. Vorbereitung
 
-- [ ] VS Code einmal neu laden (⌘⇧P → „Developer: Reload Window“), damit die Erweiterung 2.1.322 läuft. Im Terminal muss `claude --version` 2.1.322 zeigen
+- [ ] **Offen:** VS Code einmal neu laden (⌘⇧P → „Developer: Reload Window“), damit die Erweiterung 2.1.322 läuft. Im Terminal muss `claude --version` 2.1.322 zeigen
 - [ ] Alle offenen Claude-Sitzungen einmal neu starten. Erst dann gelten Sonnet als Hauptmodell, Fable als Berater und die neuen Agents
 
 ## 1. Menü aufgeräumt
@@ -26,7 +28,7 @@ Hier steht, was sich automatisch **nicht** prüfen ließ. Hake ab, was klappt, u
 - [ ] Menü mit gedrückter ⌥-Taste öffnen (⌥ halten, dann auf den Hawara klicken): „Demo“ und „App-Icon“ sind da und funktionieren wie bisher
 - [ ] Eine neue Sitzung starten und noch nichts tippen („bereit“): Sie steht **nicht** im Menü
 - [ ] Etwas fragen: Während Claude arbeitet, steht die Sitzung da („arbeitet · …“). Bei einer Frage oder Freigabe steht „wartet auf dich“
-- [ ] Nach der Antwort steht „fertig“. Nach etwa 30 Minuten ohne neue Eingabe ist die Sitzung beim nächsten Öffnen des Menüs weg
+- [ ] Nach der Antwort steht „fertig“. Etwa eine Minute später meldet Claude Code den Leerlauf. Dann steht „wartet auf dich“ und der Hawara wird orange (wie bisher). Nach 30 Minuten ab der Antwort ist die Sitzung beim nächsten Öffnen des Menüs trotzdem weg
 - [ ] Bei mehr als 8 sichtbaren Sitzungen zählt „+ N weitere Sitzungen“ nur die sichtbaren mit (fertige Sitzungen, die älter als 30 Minuten sind, und Sitzungen auf „bereit“ zählen nicht)
 - [ ] Ein Klick auf eine Sitzung holt wie bisher ihr Fenster nach vorn
 

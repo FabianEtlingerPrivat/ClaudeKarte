@@ -22,6 +22,11 @@ public struct SessionInfo: Sendable, Equatable, Identifiable {
     public var startedAt: Date
     public var lastActivity: Date
     public var modLastSeen: Date?
+    /// Wann die Sitzung zuletzt fertig wurde (Stop), für die 30 min im Menü.
+    public var doneAt: Date?
+    /// „wartet" kommt nur von der Leerlauf-Meldung (`idle_prompt`, ca. 60 s nach dem letzten Zug):
+    /// der Zustand davor. Für das Menü zählt die Sitzung dann weiter als „fertig" bzw. „bereit".
+    public var idlePromptFrom: SessionPhase?
 
     /// Kurzer Statustext für Menü und Übersicht.
     public var statusText: String {
@@ -456,12 +461,17 @@ public final class KarteStore {
             touch(input, phase: sessions[sid]?.phase ?? .working)
             sessions[sid]?.tasks.applyHook(created: input.event == .taskCreated, id: input.taskID, subject: input.taskSubject)
         case .notification:
+            let before = sessions[sid]
             touch(input, phase: .waiting)
+            if input.notificationType == "idle_prompt" {
+                sessions[sid]?.idlePromptFrom = before?.phase == .waiting ? before?.idlePromptFrom : (before?.phase ?? .idle)
+            }
             sessions[sid]?.waitingMessage = input.message.map { TextTools.oneLine($0, maxChars: 120) }
         case .stop:
             passThroughAll(sessionID: sid, reason: .sessionMovedOn)
             touch(input, phase: .done)
             lastStopAt = now()
+            sessions[sid]?.doneAt = lastStopAt
             sessions[sid]?.currentTool = nil
             sessions[sid]?.currentActivity = nil
             let text = TextTools.oneLine(input.lastAssistantMessage ?? "", maxChars: 220)
@@ -667,6 +677,7 @@ public final class KarteStore {
         if var s = sessions[sid] {
             s.lastActivity = t
             s.phase = phase
+            s.idlePromptFrom = nil
             if let cwd = input.cwd, input.agentID == nil {
                 let moved = s.cwd != cwd
                 s.cwd = cwd

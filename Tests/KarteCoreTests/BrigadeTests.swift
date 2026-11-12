@@ -260,6 +260,51 @@ struct SessionFilterTests {
         #expect(model.hiddenSessions == 2)
     }
 
+    func idleNotification(_ session: String) -> HookInput {
+        var h = hook(.notification, session: session, cwd: "/p/\(session)", message: "Claude is waiting for your input")
+        h.notificationType = "idle_prompt"
+        return h
+    }
+
+    /// Claude Code meldet ca. 60 s nach dem letzten Zug „waiting for your input“ (idle_prompt).
+    /// Das färbt den Hawara wie bisher orange, hält eine fertige Sitzung aber nicht ewig im Menü.
+    @Test func idlePromptAfterStopStillExpires() {
+        var clock = Date()
+        let store = KarteStore(now: { clock })
+        store.receiveStatus(hook(.userPromptSubmit, session: "a", cwd: "/p/a"))
+        store.receiveStatus(hook(.stop, session: "a", cwd: "/p/a", last: "Fertig."))
+        clock = clock.addingTimeInterval(60)
+        store.receiveStatus(idleNotification("a"))
+        #expect(store.sessions["a"]?.phase == .waiting, "Store wie bisher")
+        #expect(MenuModel.make(store: store, now: clock).isWaiting, "Hawara wie bisher orange")
+        clock = clock.addingTimeInterval(20 * 60)
+        store.receiveStatus(idleNotification("a"))
+        #expect(MenuModel.make(store: store, now: clock).sessions.map(\.id) == ["a"])
+        clock = clock.addingTimeInterval(10 * 60)
+        #expect(MenuModel.make(store: store, now: clock).sessions.isEmpty, "30 min nach dem Stop weg")
+        store.receiveStatus(hook(.userPromptSubmit, session: "a", cwd: "/p/a"))
+        #expect(MenuModel.make(store: store, now: clock).sessions.map(\.id) == ["a"], "neuer Zug: wieder da")
+    }
+
+    @Test func idlePromptOnFreshSessionStaysHidden() {
+        let store = KarteStore()
+        store.receiveStatus(hook(.sessionStart, session: "neu", cwd: "/p/neu"))
+        store.receiveStatus(idleNotification("neu"))
+        #expect(MenuModel.make(store: store).sessions.isEmpty)
+        store.receiveStatus(idleNotification("unbekannt"))
+        #expect(MenuModel.make(store: store).sessions.isEmpty, "unbekannte Sitzung mit Leerlauf-Meldung gilt als bereit")
+    }
+
+    @Test func realWaitingNotificationStaysListed() {
+        let store = KarteStore()
+        store.receiveStatus(hook(.stop, session: "a", cwd: "/p/a"))
+        var h = hook(.notification, session: "a", cwd: "/p/a", message: "Claude needs your permission to use Bash")
+        h.notificationType = "permission_prompt"
+        store.receiveStatus(h)
+        let far = Date().addingTimeInterval(3 * 3600)
+        #expect(MenuModel.make(store: store, now: far).sessions.map(\.status) == ["wartet auf dich"], "echtes Warten bleibt")
+    }
+
     @Test func storeSessionDisappearsAfterStopPlus30Minutes() {
         var clock = Date()
         let store = KarteStore(now: { clock })
