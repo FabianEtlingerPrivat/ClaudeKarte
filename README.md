@@ -81,7 +81,25 @@ Es gibt vier App-Icons (`Resources/AppIcon-A…D.icns`, erzeugt mit `scripts/app
 ICON=C scripts/build.sh
 ```
 
-Das Menü zeigt unter *App-Icon* alle vier und welches gilt. Umschalten aus der laufenden App geht nicht: `NSWorkspace.setIcon` legt Dateien ins Bundle und bricht damit die Signatur (`codesign --verify` schlägt fehl, geprüft mit `scripts/icon-check.sh`).
+Das Menü zeigt unter *App-Icon* (nur mit ⌥ beim Öffnen) alle vier und welches gilt. Umschalten aus der laufenden App geht nicht: `NSWorkspace.setIcon` legt Dateien ins Bundle und bricht damit die Signatur (`codesign --verify` schlägt fehl, geprüft mit `scripts/icon-check.sh`).
+
+### Sitzungen und Testmodus
+
+Im Menü stehen nur Sitzungen, die arbeiten, auf dich warten oder seit höchstens 30 Minuten fertig sind (dazu jede Sitzung mit offener Karte). Sitzungen im Zustand „bereit“ stehen nicht da. „+ N weitere Sitzungen“ zählt nur sichtbare. *Demo* und *App-Icon* erscheinen nur, wenn beim Öffnen des Menüs ⌥ gedrückt ist.
+
+### Küche (Sous Chef)
+
+Das Untermenü *Küche · <Preset>* legt fest, welches Modell welche Rolle in Claude Code übernimmt: **Berater** (`advisorModel`), **Chefkoch** (plant in `/sous-chef`), **Sous Chef** (Hauptmodell), **Koch**, **Commis** und **Prüfer** (Agents). Feste Presets: Ausgewogen, Sparsam, Volle Power. Dazu kommen eigene Presets, die du speichern, umbenennen und löschen kannst. Weicht die Besetzung von allen Presets ab, steht dort „Eigenes“. Die Zeile *Diese Woche* zeigt den Kostenanteil je Modell seit Montag.
+
+Die einzige Quelle ist `~/.claude/sous-chef/brigade.json`. Jeder Klick ruft `kueche/anrichten.py` aus dem App-Bundle auf. Das Skript erzeugt `~/.claude/agents/{commis,koch,pruefer}.md` und die Skills `sous-chef` und `brigade` aus `kueche/vorlagen/`. In `~/.claude/settings.json` setzt es nur `model`, `advisorModel` und `modelSettings.<Modell>.effortLevel`, im Text ersetzt, der Rest bleibt Byte für Byte gleich. Vorher sichert es alles nach `~/.claude/sous-chef/sicherungen/`. Von Hand:
+
+```bash
+python3 kueche/anrichten.py zeigen                  # Besetzung
+python3 kueche/anrichten.py preset Sparsam          # Vorschau, schreibt nichts
+python3 kueche/anrichten.py preset Sparsam --apply  # sichern, nachfragen, schreiben
+```
+
+Agents und Skills gelten sofort. Hauptmodell und Berater gelten ab der nächsten Sitzung. Handtests: [HANDTEST-KUECHE.md](HANDTEST-KUECHE.md).
 
 ## Kostet das Tokens?
 
@@ -130,7 +148,7 @@ Voraussetzungen: Xcode 27.1 (einmalig `sudo xcodebuild -license accept` und `sud
 ```bash
 scripts/build.sh                                   # baut build/ClaudeKarte.app (xcodebuild, sonst swift build), ad hoc signiert
 xcodebuild test -scheme ClaudeKarte-Package -destination 'platform=macOS'   # Unit-Tests (Swift Testing)
-python3 -m unittest discover -s Tests/scripts      # Tests der Installations-Skripte
+python3 -m unittest discover -s Tests/scripts      # Tests der Installations-Skripte und von Anrichten
 claude plugin validate mod/karte-send && claude plugin test mod/karte-send
 scripts/screenshots.sh                             # Screenshots aller Demo-Zustände nach docs/screenshots
 scripts/e2e.py                                     # Ende-zu-Ende mit echtem claude -p (kostet Kontingent)
