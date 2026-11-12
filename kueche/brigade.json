@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "preset": "Ausgewogen",
+  "rollen": {
+    "berater": {"modell": "fable", "aufwand": "high"},
+    "chefkoch": {"modell": "opus", "aufwand": "high"},
+    "sous": {"modell": "sonnet", "aufwand": "medium"},
+    "koch": {"modell": "sonnet", "aufwand": "medium"},
+    "commis": {"modell": "haiku", "aufwand": "low"},
+    "pruefer": {"modell": "sonnet", "aufwand": "high"}
+  },
+  "presets": [
+    {
+      "name": "Ausgewogen",
+      "fest": true,
+      "rollen": {
+        "berater": {"modell": "fable", "aufwand": "high"},
+        "chefkoch": {"modell": "opus", "aufwand": "high"},
+        "sous": {"modell": "sonnet", "aufwand": "medium"},
+        "koch": {"modell": "sonnet", "aufwand": "medium"},
+        "commis": {"modell": "haiku", "aufwand": "low"},
+        "pruefer": {"modell": "sonnet", "aufwand": "high"}
+      }
+    },
+    {
+      "name": "Sparsam",
+      "fest": true,
+      "rollen": {
+        "berater": {"modell": "opus", "aufwand": "high"},
+        "chefkoch": {"modell": "sonnet", "aufwand": "high"},
+        "sous": {"modell": "haiku", "aufwand": "medium"},
+        "koch": {"modell": "haiku", "aufwand": "medium"},
+        "commis": {"modell": "haiku", "aufwand": "low"},
+        "pruefer": {"modell": "sonnet", "aufwand": "medium"}
+      }
+    },
+    {
+      "name": "Volle Power",
+      "fest": true,
+      "rollen": {
+        "berater": {"modell": "fable", "aufwand": "high"},
+        "chefkoch": {"modell": "fable", "aufwand": "xhigh"},
+        "sous": {"modell": "opus", "aufwand": "high"},
+        "koch": {"modell": "sonnet", "aufwand": "high"},
+        "commis": {"modell": "haiku", "aufwand": "low"},
+        "pruefer": {"modell": "opus", "aufwand": "high"}
+      }
+    }
+  ]
+}
