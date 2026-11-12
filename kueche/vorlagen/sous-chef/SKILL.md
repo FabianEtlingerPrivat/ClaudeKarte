@@ -41,6 +41,7 @@ Projekt: <Pfad> · erstellt <YYYY-MM-DD> · Brigade: <Preset>
 - Ziel: <was dieser Bon erreicht>
 - Dateien: <Pfade, die gelesen oder geändert werden>
 - Regeln: <welche der geltenden Regeln hier besonders zählen>
+- Skills: <welche Skills dieser Bon nutzt; bei /goal die vom User bestätigten, sonst „keine“>
 - Abnahme:
   - [ ] <prüfbares Kriterium, z. B. „swift test grün“, „Datei X enthält Y“>
 
@@ -62,6 +63,7 @@ Den folgenden Abschnitt übernimmst du wörtlich ans Ende der Plandatei:
 ```markdown
 ## So wird umgesetzt
 - Umgesetzt wird erst nach „los“ vom User, auf dem Hauptmodell (Sous Chef). Bons der Reihe nach abarbeiten, Haken in dieser Datei setzen.
+- Steht beim Bon ein Skill, diesen Skill beim Umsetzen verwenden.
 - Station „selbst“: selbst umsetzen. Station „koch“ bzw. „commis“: den Agent `koch` bzw. `commis` mit dem ganzen Bon (Ziel, Dateien, Regeln, Abnahme) beauftragen.
 - Delegieren nur bei viel Lesen oder Schreiben. Kleine Änderungen immer selbst machen.
 - Schlägt ein Bon zweimal fehl, den Berater (advisor-Tool) fragen. Sonst den Berater nicht aufrufen, außer bei einer echten Richtungsfrage, die nicht in diesem Plan steht. Ist kein Berater aktiv, den User fragen.
