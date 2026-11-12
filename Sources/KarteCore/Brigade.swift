@@ -240,7 +240,7 @@ public struct KuecheMenu: Sendable, Equatable {
     public var warnings: [String]
     public var isBusy: Bool
 
-    public static let note = "Agents und Skills gelten sofort, Sous Chef und Berater ab der nächsten Sitzung"
+    public static let note = "Sofort: Agents, Skills, Berater an/aus · Berater-Modell nach /clear · Sous Chef ab der nächsten Sitzung"
 
     public static func make(brigade: Brigade, busy: Bool) -> KuecheMenu {
         let active = brigade.activePreset

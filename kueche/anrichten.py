@@ -716,8 +716,8 @@ def ausfuehren(argv=None, stdin=sys.stdin, stdout=sys.stdout):
             atomar_schreiben(pfad, inhalt, 0o600 if pfad in (settings_pfad, brigade_pfad) else 0o644)
         sag("Geschrieben: %d Datei(en)." % len(aenderungen))
         if erzeugen:
-            sag("Agents und Skills gelten sofort. Sous Chef (Hauptmodell) und Berater gelten ab der nächsten Sitzung "
-                "(oder /model bzw. /clear).")
+            sag("Agents, Skills und Berater an/aus gelten sofort. Ein anderes Berater-Modell gilt nach /clear, "
+                "der Sous Chef (Hauptmodell) ab der nächsten Sitzung (oder /model).")
         return 0
     finally:
         sperre.close()

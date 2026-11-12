@@ -99,7 +99,7 @@ python3 kueche/anrichten.py preset Sparsam          # Vorschau, schreibt nichts
 python3 kueche/anrichten.py preset Sparsam --apply  # sichern, nachfragen, schreiben
 ```
 
-Agents und Skills gelten sofort. Hauptmodell und Berater gelten ab der nächsten Sitzung. Handtests: [HANDTEST-KUECHE.md](HANDTEST-KUECHE.md).
+Agents, Skills und Berater an/aus gelten sofort. Ein anderes Berater-Modell gilt nach `/clear`, das Hauptmodell ab der nächsten Sitzung. Handtests: [HANDTEST-KUECHE.md](HANDTEST-KUECHE.md).
 
 ## Kostet das Tokens?
 

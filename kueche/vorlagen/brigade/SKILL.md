@@ -17,6 +17,6 @@ Werkzeug: `python3 "{{ANRICHTEN}}"` (im Folgenden ANRICHTEN). Es schreibt nur `{
    - Rolle: zuerst die Rolle (Berater, Chefkoch, Sous Chef, Koch, Commis, Prüfer), dann das Modell (fable, opus, sonnet, haiku; beim Berater auch „off“), dann den Aufwand (low, medium, high, xhigh, max; beim Sous Chef ohne max). Dann `ANRICHTEN rolle <berater|chefkoch|sous|koch|commis|pruefer> --modell <m> --aufwand <a> --apply --yes`.
    - Speichern: den Namen frei eingeben lassen (Option „Other“). Dann `ANRICHTEN speichern "<Name>" --apply --yes`.
 4. Zeig die Ausgabe von ANRICHTEN. Bricht es mit einem Fehler ab, zeig den Fehler und ändere nichts von Hand.
-5. Sag dazu: Agents und Skills gelten sofort. Hauptmodell (Sous Chef) und Berater gelten erst in der nächsten Sitzung (oder nach `/model` bzw. `/clear`).
+5. Sag dazu: Agents, Skills und Berater an/aus gelten sofort. Ein anderes Berater-Modell gilt nach `/clear`, das Hauptmodell (Sous Chef) ab der nächsten Sitzung (oder nach `/model`).
 
 Ändere die erzeugten Dateien nie von Hand. Sie werden beim nächsten Anrichten überschrieben.
