@@ -47,6 +47,10 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 # Nicht NSWorkspace.setIcon: das legt Dateien ins Bundle und bricht die Signatur.
 cp "$ROOT"/Resources/AppIcon-[ABCD].icns "$APP/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon-$ICON" "$APP/Contents/Info.plist"
+# Küche: Anrichten mit Vorlagen ins Bundle (das Menü „Küche“ ruft es mit /usr/bin/python3 auf).
+mkdir -p "$APP/Contents/Resources/kueche"
+cp "$ROOT/kueche/anrichten.py" "$ROOT/kueche/brigade.json" "$APP/Contents/Resources/kueche/"
+rsync -a --exclude '__pycache__' "$ROOT/kueche/vorlagen" "$APP/Contents/Resources/kueche/"
 
 # Lokal signieren: mit eigenem Zertifikat, falls angegeben, sonst ad hoc.
 IDENTITY="${CLAUDEKARTE_SIGN_IDENTITY:--}"

@@ -83,10 +83,52 @@ struct ScreenshotRunner {
             write(rep, to: directory.appendingPathComponent("99-eingeklappt.png"))
             report.append("99-eingeklappt: Karte (Pixel) \(opaqueBounds(rep).map { "\($0)" } ?? "leer")")
         }
+        if ProcessInfo.processInfo.environment["CLAUDEKARTE_KUECHE_PROBE"] == "1" { report += await kuecheProbe() }
         try? report.joined(separator: "\n").appending("\n").write(to: directory.appendingPathComponent("bericht.txt"), atomically: true, encoding: .utf8)
         print("SCREENSHOTS \(directory.path)")
         fflush(stdout)
         NSApp.terminate(nil)
+    }
+
+    /// Küche-Probe: klickt im echten Menü ein Preset und eine Rolle an und berichtet, was anrichten.py geschrieben hat.
+    /// Nur mit `CLAUDE_CONFIG_DIR` auf einen Testordner (nie das echte `~/.claude`).
+    private func kuecheProbe() async -> [String] {
+        let real = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude").standardizedFileURL.path
+        let dir = AppController.claudeDirectory()
+        guard ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] != nil, dir.standardizedFileURL.path != real else {
+            return ["Küche-Probe: übersprungen (CLAUDE_CONFIG_DIR muss auf einen Testordner zeigen)"]
+        }
+        var lines: [String] = []
+        func kueche() -> NSMenuItem? {
+            guard let menu = controller.statusMenu else { return nil }
+            controller.menuNeedsUpdate(menu)
+            return menu.items.first { $0.title.hasPrefix("Küche") }
+        }
+        func click(_ path: [String]) async -> Bool {
+            var menu = kueche()?.submenu
+            for title in path.dropLast() { menu = menu?.items.first { $0.title == title }?.submenu }
+            guard let menu, let index = menu.items.firstIndex(where: { $0.title == path.last }) else { return false }
+            menu.performActionForItem(at: index)
+            for _ in 0..<150 where controller.kuecheBusy { try? await Task.sleep(for: .milliseconds(100)) }
+            return true
+        }
+        func titles(_ item: NSMenuItem?) -> String {
+            (item?.submenu?.items ?? []).map { $0.isSeparatorItem ? "—" : ($0.state == .on ? "✓ " : "") + $0.title }.joined(separator: " | ")
+        }
+        lines.append("Küche-Probe in \(dir.path)")
+        lines.append("Menü vorher: \(kueche()?.title ?? "fehlt") → \(titles(kueche()))")
+        lines.append("Klick Sparsam: \(await click(["Sparsam"]))")
+        lines.append("Menü danach: \(kueche()?.title ?? "fehlt")")
+        let sous = kueche()?.submenu?.items.first { $0.title.hasPrefix("Sous Chef") }?.title ?? "fehlt"
+        lines.append("Klick \(sous) → hoch: \(await click([sous, "hoch"]))")
+        lines.append("Menü danach: \(kueche()?.title ?? "fehlt") → \(titles(kueche()))")
+        let berater = kueche()?.submenu?.items.first { $0.title.hasPrefix("Berater") }
+        lines.append("Untermenü \(berater?.title ?? "fehlt"): \(titles(berater))")
+        for file in ["sous-chef/brigade.json", "settings.json", "agents/commis.md", "skills/sous-chef/SKILL.md"] {
+            let text = (try? String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8)) ?? "FEHLT"
+            lines.append("--- \(file)\n" + text.split(separator: "\n").prefix(file.hasSuffix(".md") ? 8 : 40).joined(separator: "\n"))
+        }
+        return lines
     }
 
     /// Feste Nummern, damit die Bilder in der README nicht verrutschen: die zwölf Demos von v1/v2 sind 01–12,

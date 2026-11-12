@@ -96,7 +96,11 @@ final class AppController: NSObject {
     private var statsSavedRevision = 0
     private var statsTimer: Timer?
     private var tokenDays: [String: UsageLog.DayTotal] = [:]
-    private var tokenScanAt: Date?
+    private(set) var tokenScanAt: Date?
+    /// Küche: Anteil je Modell seit Montag (aus demselben Lauf wie die Tokens), `nil` bis zum ersten Lauf.
+    var weekShares: [(family: String, cost: Double, tokens: Int)]?
+    /// Küche: anrichten.py läuft gerade (Menü gesperrt).
+    var kuecheBusy = false
     private var tokenScanRunning = false
     private var tokenScanCache = UsageLog.ScanCache()
     private var hawaraTimer: Timer?
@@ -670,7 +674,7 @@ final class AppController: NSObject {
             menu.addItem(reveal)
         }
         if model.sessions.isEmpty {
-            info("Keine Sitzungen")
+            info("Keine laufenden Sitzungen")
         }
         for session in model.sessions {
             // Klick auf die Sitzung holt ihr Fenster nach vorn (Terminal-Tab bzw. VS-Code-Fenster).
@@ -704,8 +708,18 @@ final class AppController: NSObject {
         shot.isEnabled = shotTarget != .none && !shotRunning
         shot.toolTip = "Foto vom ganzen Bildschirm (ohne die Karte), nur auf Klick"
         menu.addItem(shot)
+        menu.addItem(kuecheMenuItem())
         menu.addItem(.separator())
 
+        // Testmodus: Demo und App-Icon nur, wenn beim Öffnen ⌥ gedrückt ist (im Screenshot-Lauf immer).
+        if options.screenshotsDir != nil || NSEvent.modifierFlags.contains(.option) {
+            addTestItems(to: menu)
+            menu.addItem(.separator())
+        }
+        menu.addItem(NSMenuItem(title: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    private func addTestItems(to menu: NSMenu) {
         let demo = NSMenu()
         for (key, label) in Self.demoEntries {
             let item = NSMenuItem(title: label, action: #selector(demoAction(_:)), keyEquivalent: "")
@@ -721,8 +735,6 @@ final class AppController: NSObject {
         demoItem.submenu = demo
         menu.addItem(demoItem)
         menu.addItem(appIconMenuItem())
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     /// Nutzungslimits (v3): zwei Balken oben im Menü, ab 80 % orange, ältere Werte als 30 min grau.
@@ -958,9 +970,7 @@ final class AppController: NSObject {
 
     /// Ordner mit den Protokollen von Claude Code (`CLAUDE_CONFIG_DIR` bzw. `~/.claude`).
     static func claudeProjectsDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        let base = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude", isDirectory: true)
-        return base.appendingPathComponent("projects", isDirectory: true)
+        claudeDirectory(environment: environment).appendingPathComponent("projects", isDirectory: true)
     }
 
     /// Tokens und Kosten der letzten 30 Tage im Hintergrund lesen (höchstens alle 10 min).
@@ -974,10 +984,12 @@ final class AppController: NSObject {
             var cache = initial
             let records = UsageLog.scan(projects: projects, since: since, cache: &cache)
             let days = UsageLog.summarize(records, since: since)
+            let week = UsageLog.modelShares(records, since: StatsText.weekStart(Date()))
             let finalCache = cache
             await MainActor.run {
                 guard let self else { return }
                 self.tokenDays = days
+                self.weekShares = week
                 self.tokenScanCache = finalCache
                 self.tokenScanAt = Date()
                 self.tokenScanRunning = false
