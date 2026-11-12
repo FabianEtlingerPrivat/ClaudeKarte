@@ -511,6 +511,8 @@ def atomar_schreiben(pfad, text, modus=0o600):
 
 def sicherung_anlegen(basis, dateien, claude_dir):
     """Kopiert (Pfad, Inhalt) nach basis/<Zeit>/<Pfad relativ zu claude_dir>, Ordner 0700, Dateien 0600."""
+    os.makedirs(basis, mode=0o700, exist_ok=True)
+    os.chmod(basis, 0o700)
     stempel = time.strftime("%Y%m%d-%H%M%S")
     ziel = os.path.join(basis, stempel)
     n = 1

@@ -257,6 +257,7 @@ class DateienTests(Base):
         self.assertEqual(read(os.path.join(latest, "settings.json")), settings_alt)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(latest, "settings.json")).st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(os.stat(latest).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(latest)).st_mode), 0o700, "auch der Sicherungsordner")
 
     def test_old_backups_are_pruned(self):
         self.write_settings()
