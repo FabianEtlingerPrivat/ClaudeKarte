@@ -65,7 +65,7 @@ struct MenuModelTests {
         for i in 0..<7 {
             store.receivePermission(hook(.permissionRequest, session: "viel", tool: "Bash", input: "{\"command\":\"echo \(i)\"}"), sink: CapturedSink().sink)
         }
-        for i in 0..<12 { store.receiveStatus(hook(.sessionStart, session: "leer\(i)")) }
+        for i in 0..<12 { store.receiveStatus(hook(.preToolUse, session: "leer\(i)", tool: "Bash", input: bashLS)) }
         let model = MenuModel.make(store: store)
         #expect(model.sessions[0].cards.count == MenuModel.maxCardsPerSession)
         #expect(model.sessions[0].hiddenCards == 2)

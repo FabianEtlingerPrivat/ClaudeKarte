@@ -117,8 +117,8 @@ struct SessionDetailsStoreTests {
         #expect(MenuModel.make(store: store).sessions[0].title == "karte · v3 – wartet auf dich · 1 offen")
         store.receiveStatus(hook(.stop, cwd: "/p/karte", last: "Fertig."))
         #expect(store.finished?.branch == "v3")
-        store.receiveStatus(hook(.sessionStart, session: "ohne", cwd: "/p/ohne-git"))
-        #expect(MenuModel.make(store: store).sessions.first { $0.id == "ohne" }?.title == "ohne-git – bereit")
+        store.receiveStatus(hook(.stop, session: "ohne", cwd: "/p/ohne-git"))
+        #expect(MenuModel.make(store: store).sessions.first { $0.id == "ohne" }?.title == "ohne-git – fertig")
     }
 
     @Test func branchIsReadAgainAtTurnBoundaries() {

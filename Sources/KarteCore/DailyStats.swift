@@ -117,9 +117,9 @@ public struct TokenUsageRecord: Sendable, Equatable {
 /// Die Protokolle gehören Claude Code; ClaudeKarte liest sie nur und speichert davon nichts.
 public enum UsageLog {
     /// Listenpreise in $ je Million Tokens (Input, Output, Cache lesen). Cache schreiben = 1,25 × Input.
-    /// Stand Oktober 2026; die längste passende Vorsilbe gewinnt. Unbekannte Modelle: keine Schätzung.
+    /// Stand November 2026 (Fable 5.2 seit 2026-11-09); die längste passende Vorsilbe gewinnt. Unbekannte Modelle: keine Schätzung.
     public static let prices: [(prefix: String, input: Double, output: Double, cacheRead: Double)] = [
-        ("claude-fable-5-1", 10, 50, 0.25), ("claude-mythos-5-1", 10, 50, 0.25),
+        ("claude-fable-5-2", 8, 40, 0.2), ("claude-fable-5-1", 10, 50, 0.25), ("claude-mythos-5-1", 10, 50, 0.25),
         ("claude-fable-5", 10, 50, 1), ("claude-mythos-5", 10, 50, 1),
         ("claude-opus-5-5", 4, 20, 0.2), ("claude-opus-5", 5, 25, 0.5),
         ("claude-opus-4-8", 5, 25, 0.5), ("claude-opus-4-7", 5, 25, 0.5), ("claude-opus-4-6", 5, 25, 0.5), ("claude-opus-4-5", 5, 25, 0.5),

@@ -363,7 +363,11 @@ class BrigadeTests(Base):
         self.assertIn("reserviert", self.run_fail("speichern", "eigenes", "--apply", "--yes"))
         self.assertIn("leer", self.run_fail("speichern", "   ", "--apply", "--yes"))
         self.assertIn("zu lang", self.run_fail("speichern", "x" * 41, "--apply", "--yes"))
-        self.assertIn("Steuerzeichen", self.run_fail("speichern", "a‮b", "--apply", "--yes"))
+        self.assertIn("Steuerzeichen", self.run_fail("speichern", "a\u202eb", "--apply", "--yes"))
+        with self.assertRaises(anrichten.Fehler):
+            anrichten.name_pruefen("-x")
+        with self.assertRaises(SystemExit, msg="argparse lehnt Namen wie Optionen ab"):
+            self.run_tool("speichern", "-x", "--apply", "--yes")
         self.run_tool("speichern", "Eins", "--apply", "--yes")
         self.run_tool("speichern", "Zwei", "--apply", "--yes")
         self.assertIn("gibt es schon", self.run_fail("umbenennen", "Zwei", "EINS", "--apply", "--yes"))

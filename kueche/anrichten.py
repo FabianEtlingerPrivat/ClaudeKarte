@@ -341,6 +341,8 @@ def name_pruefen(name):
     if any(ord(c) < 32 or ord(c) == 127 or 0x200B <= ord(c) <= 0x200F or 0x202A <= ord(c) <= 0x202E
            or 0x2066 <= ord(c) <= 0x2069 for c in name):
         raise Fehler("Preset-Name enthält Steuerzeichen.")
+    if name.startswith("-"):
+        raise Fehler("Preset-Name darf nicht mit „-“ beginnen.")
     if name.casefold() == EIGENES.casefold():
         raise Fehler("„%s“ ist reserviert (so heißt eine Besetzung, die zu keinem Preset passt)." % EIGENES)
     return name

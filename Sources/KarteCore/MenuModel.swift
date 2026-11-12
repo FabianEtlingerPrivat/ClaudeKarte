@@ -33,13 +33,15 @@ public struct MenuModel: Sendable, Equatable {
 
     public static let maxSessions = 8
     public static let maxCardsPerSession = 5
+    /// So lange bleibt eine fertige Sitzung (ohne offene Karte) im Menü stehen.
+    public static let doneVisibleFor: TimeInterval = 30 * 60
     static let titleChars = 60
 
     public var pendingCount: Int
     /// Etwas wartet auf den Nutzer (offene Karte oder Sitzung im Zustand „wartet").
     public var isWaiting: Bool
     public var sessions: [Session]
-    /// Sitzungen ohne offene Karte, die nicht mehr aufgeführt werden.
+    /// Sichtbare Sitzungen ohne offene Karte, die wegen der Höchstzahl nicht mehr aufgeführt werden.
     public var hiddenSessions: Int
 
     /// Zahl neben dem Menüleisten-Symbol (nur wenn etwas offen ist).
@@ -47,12 +49,24 @@ public struct MenuModel: Sendable, Equatable {
         pendingCount > 0 ? (pendingCount > 99 ? "99+" : "\(pendingCount)") : nil
     }
 
-    public static func make(sessions: [SessionInfo], queue: [PendingItem], selectedID: UUID?) -> MenuModel {
+    /// Ob eine Sitzung ohne offene Karte im Menü steht: „arbeitet" und „wartet" immer,
+    /// „fertig" nur `doneVisibleFor` lang nach dem letzten Ereignis, „bereit" nie.
+    public static func isListed(_ info: SessionInfo, now: Date) -> Bool {
+        switch info.phase {
+        case .working, .waiting: true
+        case .done: now.timeIntervalSince(info.lastActivity) < doneVisibleFor
+        case .idle: false
+        }
+    }
+
+    public static func make(sessions: [SessionInfo], queue: [PendingItem], selectedID: UUID?, now: Date = Date()) -> MenuModel {
         // Sitzungen mit offenen Karten zuerst (in der Reihenfolge ihrer ältesten Karte), dann nach letzter Aktivität.
+        // Sitzungen ohne offene Karte nur, wenn sie arbeiten, warten oder seit höchstens 30 min fertig sind.
         var order: [String] = []
         for item in queue where !order.contains(item.sessionID) { order.append(item.sessionID) }
         let known = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
-        let rest = sessions.sorted { $0.lastActivity > $1.lastActivity }.map(\.id).filter { !order.contains($0) }
+        let rest = sessions.filter { isListed($0, now: now) }.sorted { $0.lastActivity > $1.lastActivity }
+            .map(\.id).filter { !order.contains($0) }
         var result: [Session] = []
         var hidden = 0
         for sid in order + rest {
@@ -79,8 +93,8 @@ public struct MenuModel: Sendable, Equatable {
     }
 
     @MainActor
-    public static func make(store: KarteStore) -> MenuModel {
-        make(sessions: Array(store.sessions.values), queue: store.queue, selectedID: store.current?.id)
+    public static func make(store: KarteStore, now: Date = Date()) -> MenuModel {
+        make(sessions: Array(store.sessions.values), queue: store.queue, selectedID: store.current?.id, now: now)
     }
 
     /// Einzeiliger Titel einer offenen Karte, z. B. „Befehl ausführen: git status" oder „Frage: Welche Farbe?".
