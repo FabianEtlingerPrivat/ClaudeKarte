@@ -63,12 +63,16 @@ ROLLEN_AUFGABE = {
 AUFWAENDE = ["low", "medium", "high", "xhigh", "max"]
 # settings.json nimmt „max“ nicht an (nur /effort, --effort oder die Umgebungsvariable).
 AUFWAENDE_SOUS = ["low", "medium", "high", "xhigh"]
+# Kurzname → volle ID, nur für den Schlüssel in modelSettings (model selbst bleibt der Kurzname, den Claude Code
+# auflöst). Zeigt ein Kurzname in Claude Code einmal auf eine neue Version, hier nachziehen (Stand 2.1.322).
 ALIASE = {
     "fable": "claude-fable-5-2",
     "opus": "claude-opus-5-5",
     "sonnet": "claude-sonnet-5-5",
     "haiku": "claude-haiku-5-5",
 }
+# „aus“ wird als advisorModel "off" geschrieben: Claude Code überspringt den Berater dann („not a valid advisor
+# model“). Den Schlüssel zu löschen reicht nicht, dann nimmt Claude Code Opus als Standard-Berater (getestet mit 2.1.322).
 BERATER_AUS = "off"
 VOLLE_ID = re.compile(r"^claude-[a-z0-9]+(?:-[a-z0-9]+)*(?:\[1m\])?$")
 # Reihenfolge der Stärke: ein Berater muss mindestens so stark sein wie das Hauptmodell.
@@ -556,7 +560,7 @@ def tabelle(b):
 
 
 def ausfuehren(argv=None, stdin=sys.stdin, stdout=sys.stdout):
-    claude_standard = os.path.join(os.path.expanduser("~"), ".claude")
+    claude_standard = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--claude-dir", default=claude_standard)
     parser.add_argument("--brigade", default=None, help="Standard: <claude-dir>/sous-chef/brigade.json")
@@ -654,6 +658,9 @@ def ausfuehren(argv=None, stdin=sys.stdin, stdout=sys.stdout):
             neu["presets"].remove(p)
             erzeugen = False
         brigade_pruefen(neu)
+        # Beim allerersten Lauf immer alles anrichten, sonst gäbe es brigade.json ohne Agents, Skills und Einstellungen.
+        if brigade_roh is None:
+            erzeugen = True
 
         # Was sich ändern würde.
         aenderungen = []  # (Pfad, alter Inhalt oder None, neuer Inhalt, Anzeige)

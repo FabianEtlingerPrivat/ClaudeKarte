@@ -373,12 +373,36 @@ class BrigadeTests(Base):
         self.run_tool("speichern", "Zwei", "--apply", "--yes")
         self.assertIn("gibt es schon", self.run_fail("umbenennen", "Zwei", "EINS", "--apply", "--yes"))
 
+    def test_first_run_always_generates(self):
+        self.write_settings()
+        rc, out = self.run_tool("speichern", "Gleich zu Beginn", "--apply", "--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(all(os.path.exists(p) for p in self.generated()), "erster Lauf richtet alles an")
+        self.assertEqual(json.loads(read(self.settings))["model"], "sonnet")
+
+    def test_claude_config_dir_is_default(self):
+        old = os.environ.get("CLAUDE_CONFIG_DIR")
+        os.environ["CLAUDE_CONFIG_DIR"] = self.claude
+        try:
+            out = io.StringIO()
+            rc = anrichten.ausfuehren(["anrichten", "--apply", "--yes"], stdin=io.StringIO(""), stdout=out)
+        finally:
+            if old is None:
+                del os.environ["CLAUDE_CONFIG_DIR"]
+            else:
+                os.environ["CLAUDE_CONFIG_DIR"] = old
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertTrue(os.path.exists(self.brigade))
+
     def test_save_does_not_touch_settings_or_agents(self):
         self.write_settings()
+        self.run_tool("anrichten", "--apply", "--yes")
+        settings = read(self.settings)
+        before = {p: read(p) for p in self.generated()}
         rc, out = self.run_tool("speichern", "Nur Datei", "--apply", "--yes")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(read(self.settings), SETTINGS)
-        self.assertTrue(all(not os.path.exists(p) for p in self.generated()))
+        self.assertEqual(read(self.settings), settings)
+        self.assertEqual({p: read(p) for p in self.generated()}, before)
 
     def test_warning_when_advisor_weaker(self):
         self.write_settings()

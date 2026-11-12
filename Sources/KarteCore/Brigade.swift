@@ -159,11 +159,18 @@ public struct Brigade: Sendable, Equatable {
         return "\(role.title): \(Self.modelLabel(cast.model))\(effort)"
     }
 
+    /// Eigenes Preset mit diesem Namen (Groß-/Kleinschreibung egal): Speichern würde es überschreiben.
+    public func customPreset(named raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return presets.first { !$0.fixed && $0.name.caseInsensitiveCompare(name) == .orderedSame }?.name
+    }
+
     /// Prüft einen neuen Preset-Namen wie das Skript; Fehlertext oder `nil`, wenn er passt.
     public func nameProblem(_ raw: String, renaming old: String? = nil) -> String? {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { return "Der Name darf nicht leer sein." }
-        if name.count > Self.maxNameLength { return "Höchstens \(Self.maxNameLength) Zeichen." }
+        // Wie Python (len): Unicode-Zeichen, nicht Grapheme.
+        if name.unicodeScalars.count > Self.maxNameLength { return "Höchstens \(Self.maxNameLength) Zeichen." }
         if name.hasPrefix("-") { return "Der Name darf nicht mit „-“ beginnen." }
         if name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || $0.properties.generalCategory == .format }) {
             return "Der Name enthält Steuerzeichen."
@@ -302,7 +309,8 @@ extension StatsText {
     }
 
     /// „Diese Woche: Opus 62 % · Sonnet 30 % · Haiku 8 %" (Anteil an den geschätzten Kosten;
-    /// ohne bekannte Preise nach Tokens). Anteile unter 0,5 % fallen weg.
+    /// ohne bekannte Preise nach Tokens). Anteile unter 0,5 % fallen weg; Modelle mit Tokens, aber ohne Preis,
+    /// stehen am Ende als „… ohne Preis".
     public static func weekLine(_ shares: [(family: String, cost: Double, tokens: Int)]) -> String {
         let cost = shares.reduce(0) { $0 + $1.cost }
         let tokens = shares.reduce(0) { $0 + $1.tokens }
@@ -312,6 +320,7 @@ extension StatsText {
             let percent = Int((share * 100).rounded())
             return percent > 0 ? "\(s.family) \(percent) %" : nil
         }
-        return "Diese Woche: " + parts.joined(separator: " · ")
+        let unpriced = cost > 0 ? shares.filter { $0.cost == 0 && $0.tokens > 0 }.map { "\($0.family) ohne Preis" } : []
+        return "Diese Woche: " + (parts + unpriced).joined(separator: " · ")
     }
 }

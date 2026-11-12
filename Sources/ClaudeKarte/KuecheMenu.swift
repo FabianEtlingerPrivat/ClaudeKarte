@@ -139,9 +139,8 @@ extension AppController {
         let item = NSMenuItem(title: choice.title, action: choice.command == nil ? nil : #selector(kuecheAction(_:)), keyEquivalent: "")
         item.target = self
         item.state = choice.isOn ? .on : .off
-        item.isEnabled = choice.isEnabled && choice.command != nil
         // Der aktuelle Wert bleibt gut lesbar (Haken), auch wenn er nichts auslöst.
-        if choice.isOn, choice.command == nil, choice.isEnabled { item.isEnabled = true }
+        item.isEnabled = choice.isEnabled && (choice.command != nil || choice.isOn)
         item.representedObject = choice.command.map(KuecheCommandBox.init)
         return item
     }
@@ -155,6 +154,15 @@ extension AppController {
         guard case .loaded(let brigade, _) = loadBrigade() else { return }
         guard let name = askName(title: "Als Preset speichern", info: "Die aktuelle Besetzung bekommt einen Namen.",
                                  initial: "", button: "Speichern", check: { brigade.nameProblem($0) }) else { return }
+        if let existing = brigade.customPreset(named: name) {
+            let alert = NSAlert()
+            alert.messageText = "Preset „\(existing)“ überschreiben?"
+            alert.informativeText = "Es bekommt die aktuelle Besetzung. brigade.json wird vorher gesichert."
+            alert.addButton(withTitle: "Überschreiben")
+            alert.addButton(withTitle: "Abbrechen")
+            NSApp.activate()
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
         runKueche(.save(name))
     }
 

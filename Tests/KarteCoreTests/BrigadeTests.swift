@@ -78,6 +78,9 @@ struct BrigadeTests {
         brigade.presets.append(.init(name: "Zwei", fixed: false, roles: brigade.roles))
         #expect(brigade.nameProblem("ZWEI", renaming: "Meins") == "„Zwei“ gibt es schon.")
         #expect(brigade.nameProblem("MEINS", renaming: "Meins") == nil, "nur Groß-/Kleinschreibung ändern")
+        #expect(brigade.customPreset(named: " meins ") == "Meins", "Speichern fragt vor dem Überschreiben")
+        #expect(brigade.customPreset(named: "Sparsam") == nil && brigade.customPreset(named: "Neu") == nil)
+        #expect(brigade.nameProblem(String(repeating: "a\u{0308}", count: 21)) == "Höchstens 40 Zeichen.", "zählt wie Python")
     }
 
     @Test func commandArguments() {
@@ -203,6 +206,7 @@ struct WeekShareTests {
         #expect(StatsText.weekLine([]) == "Diese Woche: noch keine Einträge")
         #expect(StatsText.weekLine([("Andere", 0, 300), ("Opus", 0, 100)]) == "Diese Woche: Andere 75 % · Opus 25 %", "ohne Preise nach Tokens")
         #expect(StatsText.weekLine([("Opus", 999, 1), ("Haiku", 0.001, 1)]) == "Diese Woche: Opus 100 %", "unter 0,5 % fällt weg")
+        #expect(StatsText.weekLine([("Sonnet", 3, 100), ("Andere", 0, 400)]) == "Diese Woche: Sonnet 100 % · Andere ohne Preis")
     }
 
     @Test func weekStartsOnMonday() throws {
