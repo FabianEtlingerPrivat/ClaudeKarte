@@ -107,8 +107,9 @@ final class AppController: NSObject {
     private var hawaraState: HawaraSprite.State?
     /// Beginn des aktuellen Zustands (Takt 0).
     private var hawaraStart = Date()
-    private var hawaraShown: (frame: HawaraSprite.Frame, badge: String?)?
-    /// Gezeichnete Bilder je Bild und Zahl (ein Durchlauf hat höchstens vier verschiedene).
+    private var statusAppearanceObservation: NSKeyValueObservation?
+    private var hawaraShown: HawaraImageKey?
+    /// Gezeichnete Bilder je Animationsbild, Zahl und Erscheinungsbild.
     private var hawaraImages: [HawaraImageKey: NSImage] = [:]
     /// Für Screenshots: fester Zustand und Takt statt der echten Anzeige.
     var hawaraOverride: (state: HawaraSprite.State, t: Int)? {
@@ -573,7 +574,13 @@ final class AppController: NSObject {
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
-        item.button?.imagePosition = .imageOnly
+        if let button = item.button {
+            button.imagePosition = .imageOnly
+            // Auch das Standbild bei „Bewegung reduzieren“ folgt dem Erscheinungsbild der Leiste.
+            statusAppearanceObservation = button.observe(\.effectiveAppearance) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updateStatusIcon() }
+            }
+        }
         // „Bewegung reduzieren" kann sich jederzeit ändern.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
@@ -605,11 +612,13 @@ final class AppController: NSObject {
         let frame = HawaraSprite.frame(state, t: t)
         let badge = frame.isAccent ? model.badge : nil
         guard let button = statusItem?.button else { return }
-        if hawaraShown?.frame != frame || hawaraShown?.badge != badge {
-            hawaraShown = (frame, badge)
-            let key = HawaraImageKey(frame: frame, badge: badge)
+        // Im Schlaf passt sich die Figur an das Erscheinungsbild der Menüleiste an, während die Z orange bleiben.
+        let dark = state == .sleeping && button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let key = HawaraImageKey(frame: frame, badge: badge, dark: dark)
+        if hawaraShown != key {
+            hawaraShown = key
             if hawaraImages.count > 64 { hawaraImages.removeAll() }
-            let image = hawaraImages[key] ?? HawaraImage.image(frame, badge: badge)
+            let image = hawaraImages[key] ?? HawaraImage.image(frame, badge: badge, dark: dark)
             hawaraImages[key] = image
             button.image = image
         }
@@ -1384,6 +1393,7 @@ final class AppController: NSObject {
 struct HawaraImageKey: Hashable {
     var frame: HawaraSprite.Frame
     var badge: String?
+    var dark: Bool
 }
 
 extension HookInput {

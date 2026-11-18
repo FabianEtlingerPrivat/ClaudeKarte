@@ -23,6 +23,11 @@ let package = Package(
             dependencies: ["KarteCore"],
             path: "Tests/KarteCoreTests"
         ),
+        .testTarget(
+            name: "ClaudeKarteTests",
+            dependencies: ["ClaudeKarte", "KarteCore"],
+            path: "Tests/ClaudeKarteTests"
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

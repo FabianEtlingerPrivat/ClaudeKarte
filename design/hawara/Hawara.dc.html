@@ -15,6 +15,7 @@ body{margin:0}
 <div style="position: relative; width: {{w}}px; height: {{h}}px; line-height: 0; color: #141413">
 <svg width="{{w}}" height="{{h}}" style="display: block; overflow: visible; shape-rendering: crispEdges" role="img" aria-label="{{label}}">
 <path d="{{d}}" style="fill: {{farbe}}"></path>
+<path d="{{schlafD}}" style="fill: {{zeichenFill}}"></path>
 <path d="{{karteD}}" style="fill: {{karteFill}}; stroke: {{karteRand}}; stroke-width: 1px"></path>
 <path d="{{zeichenD}}" style="fill: {{zeichenFill}}"></path>
 </svg>
@@ -43,12 +44,13 @@ class Component extends DCLogic {
     const schwarz = (this.props.karte ?? 'weiss') === 'schwarz';
     const b = this.bild();
     const t = b >= 0 ? b : ((this.state && this.state.t) || 0);
-    const W = z === 'frage' ? 21 : 16;
-    const H = 11;
+    const W = z === 'schlaf' ? 25 : z === 'frage' ? 21 : 16;
+    const obersteZeile = z === 'schlaf' ? -11 : -1;
+    const H = 10 - obersteZeile;
     let dy = 0, augen = 'auf', armL = 4, armR = 4, beine = [2, 2, 2, 2], kartenY = null;
     const blinzeln = t % 24 === 23;
     if (z === 'ruhe') {
-      if (blinzeln) augen = 'zu';
+      if (blinzeln) augen = 'blinzeln';
     } else if (z === 'schlaf') {
       augen = 'zu';
     } else if (z === 'arbeitet') {
@@ -60,7 +62,7 @@ class Component extends DCLogic {
     } else if (z === 'frage') {
       kartenY = [-1, 1, 3, 1][Math.floor(t / 2) % 4];
       armR = kartenY + 2;
-      if (blinzeln) augen = 'zu';
+      if (blinzeln) augen = 'blinzeln';
     } else if (z === 'fertig') {
       const p = t % 8;
       dy = p >= 1 && p <= 3 ? -1 : 0;
@@ -75,10 +77,9 @@ class Component extends DCLogic {
     }
     const g = {};
     const put = (x, y) => { g[x + ',' + y] = 1; };
-    const weg = (x, y) => { delete g[x + ',' + (y + (z === 'schlaf' ? 1 : dy))]; };
-    for (let y = z === 'schlaf' ? 2 : 0; y < 8; y++) {
-      const rand = z === 'schlaf' && y < 4 ? 12 : 14;
-      for (let x = 2; x < rand; x++) put(x, y + dy);
+    const weg = (x, y) => { delete g[x + ',' + (y + dy)]; };
+    for (let y = 0; y < 8; y++) {
+      for (let x = 2; x < 14; x++) put(x, y + dy);
     }
     for (let y = 0; y < 2; y++) {
       put(0, armL + y + dy); put(1, armL + y + dy);
@@ -87,19 +88,15 @@ class Component extends DCLogic {
     [3, 5, 10, 12].forEach((x, i) => { for (let y = 0; y < beine[i]; y++) put(x, 8 + y + dy); });
     const augenPx = {
       auf: [[4, 2], [4, 3]],
-      zu: [[4, 3]],
+      zu: [[4, 3], [5, 3]],
+      blinzeln: [[4, 3]],
       unten: [[4, 3], [4, 4]],
       oben: [[4, 1], [4, 2]],
       froh: [[4, 2], [3, 3], [5, 3]],
       x: [[3, 1], [5, 1], [4, 2], [3, 3], [5, 3]]
     }[augen];
     augenPx.forEach(([x, y]) => { weg(x, y); weg(15 - x, y); });
-    if (z === 'schlaf') {
-      const y = -(Math.floor(t / 12) % 2);
-      for (let x = 13; x <= 15; x++) { put(x, y); put(x, y + 2); }
-      put(14, y + 1);
-    }
-    const r = (x, y, w, h) => 'M' + x * px + ' ' + (y + 1) * px + 'h' + w * px + 'v' + h * px + 'h' + -(w * px) + 'z';
+    const r = (x, y, w, h) => 'M' + x * px + ' ' + (y - obersteZeile) * px + 'h' + w * px + 'v' + h * px + 'h' + -(w * px) + 'z';
     let d = '';
     for (let y = -1; y < 10; y++) {
       let x = 0;
@@ -116,11 +113,29 @@ class Component extends DCLogic {
       karteD = r(16, kartenY, 5, 6);
       zeichenD = r(18, kartenY + 1, 1, 2) + r(18, kartenY + 4, 1, 1);
     }
+    let schlafD = '';
+    if (z === 'schlaf') {
+      const klein = ['.##', '.#.', '##.'];
+      const mittel = ['####', '..#.', '.#..', '####'];
+      const gross = ['#####', '...#.', '..#..', '.#...', '#####'];
+      const verblasst = ['.####', '...#.', '..#..', '.#...', '####.'];
+      const bahn = [[6, -4, klein], [7, -4, klein], [9, -5, klein],
+        [10, -6, mittel], [12, -7, mittel], [14, -8, mittel],
+        [16, -9, gross], [18, -10, gross], [20, -11, verblasst], [23, -11, ['##']], [0, 0, []]];
+      const schritt = Math.floor(t / 2);
+      for (const versatz of [0, 2, 5, 8]) {
+        const [x, y, zeilen] = bahn[(schritt + versatz) % bahn.length];
+        zeilen.forEach((zeile, j) => Array.from(zeile).forEach((pixel, i) => {
+          if (pixel === '#') schlafD += r(x + i, y + j, 1, 1);
+        }));
+      }
+    }
     return {
       w: W * px,
       h: H * px,
       d,
       farbe: z === 'frage' ? akzent : ink,
+      schlafD,
       karteD,
       karteFill: schwarz ? '#141413' : '#FFFFFF',
       karteRand: schwarz ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.3)',

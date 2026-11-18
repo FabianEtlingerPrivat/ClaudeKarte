@@ -4,8 +4,8 @@ import Foundation
 ///
 /// Raster und Bilder 1:1 aus `design/hawara/Hawara.dc.html` (`renderVals`): Körper meist Spalten 2–13 × Zeilen 0–7,
 /// Arme in den Spalten 0–1 und 14–15 (je 2 Zeilen hoch), Beine in den Spalten 3, 5, 10 und 12 ab Zeile 8,
-/// Augen als Löcher in Spalte 4 und gespiegelt in Spalte 11. Gezeichnet werden die Zeilen −1…9,
-/// bei „Frage“ 21 statt 16 Spalten (rechts die Karte in den Spalten 16–20).
+/// Augen als Löcher in Spalte 4 und gespiegelt in Spalte 11. Das Grundraster umfasst die Zeilen −1…9.
+/// Bei „Frage“ liegt rechts die Karte (Spalten 16–20), im Schlaf steigen Z über dem Kopf auf.
 ///
 /// Rein und ohne AppKit: Die App macht aus einem `Frame` ein Bild, das Icon-Skript ebenso.
 /// Diese Datei hängt von nichts anderem in KarteCore ab (`scripts/app-icons.sh` übersetzt sie allein mit).
@@ -23,13 +23,14 @@ public enum HawaraSprite {
     }
 
     public enum Eyes: String, Sendable {
-        case open = "auf", closed = "zu", down = "unten", up = "oben", happy = "froh", cross = "x"
+        case open = "auf", closed = "zu", blink = "blinzeln", down = "unten", up = "oben", happy = "froh", cross = "x"
 
         /// Löcher des linken Auges; das rechte ist gespiegelt (x → 15 − x).
         public var holes: [Pixel] {
             switch self {
             case .open: [Pixel(4, 2), Pixel(4, 3)]
-            case .closed: [Pixel(4, 3)]
+            case .closed: [Pixel(4, 3), Pixel(5, 3)]
+            case .blink: [Pixel(4, 3)]
             case .down: [Pixel(4, 3), Pixel(4, 4)]
             case .up: [Pixel(4, 1), Pixel(4, 2)]
             case .happy: [Pixel(4, 2), Pixel(3, 3), Pixel(5, 3)]
@@ -50,11 +51,12 @@ public enum HawaraSprite {
         public var x: Int, y: Int, width: Int, height: Int
     }
 
-    /// Ein Bild der Figur. Koordinaten in Rasterpixeln, y nach unten, sichtbar sind die Zeilen −1…9.
+    /// Ein Bild der Figur. Koordinaten in Rasterpixeln, y nach unten.
     public struct Frame: Hashable, Sendable {
         public var state: State
-        /// 16 Spalten, bei „Frage“ 21.
+        /// 16 Spalten, bei „Frage“ 21 und im Schlaf 25.
         public var columns: Int
+        public var rows: ClosedRange<Int> { state == .sleeping ? -11...9 : HawaraSprite.rows }
         /// Pixel der Figur (Schwarz/Weiß bzw. Orange bei „Frage“).
         public var figure: Set<Pixel>
         public var eyes: Eyes
@@ -64,8 +66,12 @@ public enum HawaraSprite {
         public var card: Rect?
         /// Das „!“ auf der Karte (Akzentfarbe).
         public var mark: [Pixel]
+        /// Je ein aufsteigendes Z in Akzentfarbe. Eine leere Liste steht für ein verschwundenes Z.
+        public var sleepMarks: [[Pixel]]
         /// Die Figur ist orange statt in der Schablonenfarbe.
         public var isAccent: Bool { state == .waiting }
+        /// Reine Schablonen färbt macOS beim Zeichnen der Menüleiste ein.
+        public var isTemplate: Bool { !isAccent && sleepMarks.isEmpty }
     }
 
     /// Sichtbare Zeilen.
@@ -78,17 +84,39 @@ public enum HawaraSprite {
     /// Akzentfarbe (#D97757).
     public static let accent: (r: UInt8, g: UInt8, b: UInt8) = (0xD9, 0x77, 0x57)
 
+    /// Ein Z wandert nach rechts oben, wächst von 3 auf 5 Pixel und löst sich über drei Bilder auf.
+    private static let sleepPath: [[Pixel]] = {
+        let small = [".##", ".#.", "##."]
+        let medium = ["####", "..#.", ".#..", "####"]
+        let large = ["#####", "...#.", "..#..", ".#...", "#####"]
+        let fading = [".####", "...#.", "..#..", ".#...", "####."]
+        let steps = [(6, -4, small), (7, -4, small), (9, -5, small),
+                     (10, -6, medium), (12, -7, medium), (14, -8, medium),
+                     (16, -9, large), (18, -10, large), (20, -11, fading),
+                     (23, -11, ["##"]), (0, 0, [])]
+        return steps.map { x, y, glyph in
+            glyph.enumerated().flatMap { row, line in
+                line.enumerated().compactMap { column, cell in
+                    cell == "#" ? Pixel(x + column, y + row) : nil
+                }
+            }
+        }
+    }()
+
     /// Bild `t` (ein Takt = 150 ms) im Zustand `state`, genau wie `renderVals` der Vorlage.
     public static func frame(_ state: State, t: Int) -> Frame {
         var dy = 0, eyes = Eyes.open, armL = 4, armR = 4, legs = [2, 2, 2, 2]
-        let headTop = state == .sleeping ? 2 : 0
         var cardY: Int?
         let blink = t % 24 == 23
+        var sleepMarks: [[Pixel]] = []
         switch state {
         case .idle:
-            if blink { eyes = .closed }
+            if blink { eyes = .blink }
         case .sleeping:
             eyes = .closed
+            // Jedes Bild steht für zwei Takte. Die vier Versätze halten alle drei Größen sichtbar.
+            let step = (max(0, t) / 2) % sleepPath.count
+            sleepMarks = [0, 2, 5, 8].map { sleepPath[(step + $0) % sleepPath.count] }
         case .working:
             let f = (t / 2) % 2
             armL = f == 1 ? 3 : 5
@@ -99,7 +127,7 @@ public enum HawaraSprite {
             let y = [-1, 1, 3, 1][(t / 2) % 4]
             cardY = y
             armR = y + 2
-            if blink { eyes = .closed }
+            if blink { eyes = .blink }
         case .done:
             let p = t % 8
             dy = p >= 1 && p <= 3 ? -1 : 0
@@ -116,10 +144,8 @@ public enum HawaraSprite {
             eyes = .up
         }
         var g = Set<Pixel>()
-        for y in headTop..<8 {
-            // Neben der gesenkten Stirn bleibt Platz für das Z.
-            let rightEdge = state == .sleeping && y < 4 ? 12 : 14
-            for x in 2..<rightEdge { g.insert(Pixel(x, y + dy)) }
+        for y in 0..<8 {
+            for x in 2..<14 { g.insert(Pixel(x, y + dy)) }
         }
         for y in 0..<2 {
             g.insert(Pixel(0, armL + y + dy)); g.insert(Pixel(1, armL + y + dy))
@@ -128,21 +154,11 @@ public enum HawaraSprite {
         for (i, x) in [3, 5, 10, 12].enumerated() {
             for y in 0..<legs[i] { g.insert(Pixel(x, 8 + y + dy)) }
         }
-        let eyeOffset = state == .sleeping ? 1 : dy
         for p in eyes.holes {
-            g.remove(Pixel(p.x, p.y + eyeOffset))
-            g.remove(Pixel(15 - p.x, p.y + eyeOffset))
+            g.remove(Pixel(p.x, p.y + dy))
+            g.remove(Pixel(15 - p.x, p.y + dy))
         }
-        if state == .sleeping {
-            // Das Z steigt nach 1,8 s um eine Zeile, die Figur bleibt stehen.
-            let y = -(t / 12 % 2)
-            for x in 13...15 {
-                g.insert(Pixel(x, y))
-                g.insert(Pixel(x, y + 2))
-            }
-            g.insert(Pixel(14, y + 1))
-        }
-        let columns = state == .waiting ? 21 : 16
+        let columns = state == .sleeping ? 25 : (state == .waiting ? 21 : 16)
         // Wie die Vorlage: nur was im Raster liegt, wird gezeichnet.
         g = g.filter { rows.contains($0.y) && (0..<columns).contains($0.x) }
         var card: Rect?
@@ -151,7 +167,7 @@ public enum HawaraSprite {
             card = Rect(x: 16, y: y, width: 5, height: 6)
             mark = [Pixel(18, y + 1), Pixel(18, y + 2), Pixel(18, y + 4)]
         }
-        return Frame(state: state, columns: columns, figure: g, eyes: eyes, dy: dy, card: card, mark: mark)
+        return Frame(state: state, columns: columns, figure: g, eyes: eyes, dy: dy, card: card, mark: mark, sleepMarks: sleepMarks)
     }
 
     /// Erster Takt nach `t`, an dem sich das Bild ändert; `nil`, wenn es sich nie ändert.

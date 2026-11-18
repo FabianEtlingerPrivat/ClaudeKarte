@@ -28,8 +28,13 @@ struct HawaraFrameTests {
         for state in HawaraSprite.State.allCases {
             for t in 0..<48 {
                 let f = HawaraSprite.frame(state, t: t)
-                #expect(f.columns == (state == .waiting ? 21 : 16))
+                #expect(f.columns == (state == .sleeping ? 25 : state == .waiting ? 21 : 16))
+                #expect(f.rows == (state == .sleeping ? -11...9 : -1...9))
                 #expect(f.figure.allSatisfy { HawaraSprite.rows.contains($0.y) && (0..<16).contains($0.x) }, "\(state) \(t)")
+                let letters = f.sleepMarks.flatMap { $0 }
+                #expect(letters.allSatisfy { f.rows.contains($0.y) && $0.y < 0 && (0..<f.columns).contains($0.x) })
+                #expect(Set(letters).count == letters.count)
+                #expect(letters.isEmpty == (state != .sleeping))
                 if let c = f.card {
                     #expect(c.x + c.width <= f.columns && HawaraSprite.rows.contains(c.y) && HawaraSprite.rows.contains(c.y + c.height - 1))
                 }
@@ -42,7 +47,7 @@ struct HawaraFrameTests {
         for t in 0..<72 {
             let f = HawaraSprite.frame(.idle, t: t)
             let blink = t % 24 == 23
-            #expect(f.eyes == (blink ? .closed : .open), "t=\(t)")
+            #expect(f.eyes == (blink ? .blink : .open), "t=\(t)")
             #expect(f.figure.isDisjoint(with: holes(f.eyes)))
             #expect(f.figure.isSuperset(of: blink ? [P(4, 2), P(11, 2)] : []), "beim Blinzeln bleibt nur die untere Zeile offen")
             #expect(f.card == nil && f.dy == 0 && !f.isAccent)
@@ -50,26 +55,55 @@ struct HawaraFrameTests {
         #expect(holes(.open) == [P(4, 2), P(4, 3), P(11, 2), P(11, 3)], "Augen in Spalte 4 und 11")
     }
 
-    @Test("Im Schlaf schwebt nur das Z")
-    func sleepingSprite() {
-        let low = HawaraSprite.frame(.sleeping, t: 0)
-        let high = HawaraSprite.frame(.sleeping, t: 12)
-        let z: Set<P> = [P(13, 0), P(14, 0), P(15, 0), P(14, 1), P(13, 2), P(14, 2), P(15, 2)]
-        let raisedZ = Set(z.map { P($0.x, $0.y - 1) })
-        let body = low.figure.subtracting(z)
-        #expect(low.figure.isSuperset(of: z))
-        #expect(high.figure.isSuperset(of: raisedZ))
-        #expect(high.figure.subtracting(raisedZ) == body)
-        #expect(body.map(\.y).min() == 2)
-        #expect(body.isDisjoint(with: holes(.closed, dy: 1)))
-        #expect(body.isSuperset(of: [P(4, 3), P(11, 3), P(4, 5), P(11, 5), P(3, 9), P(12, 9)]))
-        for frame in [low, high] {
+    @Test("Die Schlafsilhouette gleicht der Ruhefigur und hat waagerechte Augen")
+    func sleepingFigure() {
+        let idle = HawaraSprite.frame(.idle, t: 0)
+        let closedEyes: Set<P> = [P(4, 3), P(5, 3), P(10, 3), P(11, 3)]
+        let body = idle.figure.union(holes(.open))
+        for t in 0..<22 {
+            let frame = HawaraSprite.frame(.sleeping, t: t)
+            #expect(frame.figure == body.subtracting(closedEyes), "Takt \(t)")
             #expect(frame.eyes == .closed && frame.dy == 0)
-            #expect(frame.card == nil && frame.mark.isEmpty && frame.isAccent == false)
+            #expect(frame.card == nil && frame.mark.isEmpty && !frame.isAccent && !frame.isTemplate)
         }
-        #expect(HawaraSprite.nextChange(.sleeping, after: 0) == 12)
-        #expect(HawaraSprite.nextChange(.sleeping, after: 12) == 24)
-        #expect(HawaraSprite.frame(.sleeping, t: 24) == low)
+    }
+
+    @Test("Versetzte Z steigen nach rechts oben, wachsen und lösen sich auf")
+    func sleepMarksRiseAndVanish() throws {
+        let frames = stride(from: 0, to: 22, by: 2).map { HawaraSprite.frame(.sleeping, t: $0) }
+        for frame in frames {
+            let sizes = Set(frame.sleepMarks.map { pixels in
+                let width = Set(pixels.map(\.x)).count
+                let height = Set(pixels.map(\.y)).count
+                return width == height ? width : 0
+            })
+            #expect(sizes.isSuperset(of: [3, 4, 5]), "Ein 3×3-, ein 4×4- und ein 5×5-Z sind sichtbar")
+            #expect(frame.sleepMarks.contains { $0.count == 11 || $0.count <= 2 }, "Ein Z ist in der Auflösungsphase")
+        }
+        let letter = frames.map { $0.sleepMarks.first ?? [] }
+        #expect(letter.map(\.count) == [5, 5, 5, 10, 10, 10, 13, 13, 11, 2, 0])
+        // Der Mittelpunkt wandert nach rechts oben, auch wenn sich die Größe ändert.
+        let centers = try letter.dropLast().map { pixels in
+            let xs = pixels.map(\.x), ys = pixels.map(\.y)
+            return (try #require(xs.min()) + #require(xs.max()), try #require(ys.min()) + #require(ys.max()))
+        }
+        for (a, b) in zip(centers, centers.dropFirst()) {
+            #expect(a.0 < b.0 && a.1 >= b.1)
+        }
+        #expect(try #require(centers.first).1 > #require(centers.last).1)
+    }
+
+    @Test("Elf Bilder in einer Schleife von 3,3 Sekunden")
+    func sleepingLoop() {
+        let ticks = 22
+        let frames = (0..<ticks).map { HawaraSprite.frame(.sleeping, t: $0) }
+        #expect(Set(frames).count == 11)
+        #expect(Double(ticks) * HawaraSprite.tick == 3.3)
+        #expect(HawaraSprite.frame(.sleeping, t: -2) == frames[0])
+        for t in 0..<ticks {
+            #expect(HawaraSprite.frame(.sleeping, t: t + ticks) == frames[t])
+            #expect(HawaraSprite.nextChange(.sleeping, after: t) == (t / 2 + 1) * 2)
+        }
     }
 
     @Test func workingAlternatesArmsAndLegsEveryTwoTicks() {
@@ -98,7 +132,7 @@ struct HawaraFrameTests {
             // Rechter Arm hält die Karte (zwei Zeilen ab Kartenoberkante + 2), linker hängt normal.
             #expect(f.figure.isSuperset(of: [P(14, y + 2), P(15, y + 3), P(0, 4), P(1, 5)]))
             #expect(f.figure.filter { $0.x >= 14 }.count == 4)
-            #expect(f.eyes == (t % 24 == 23 ? .closed : .open))
+            #expect(f.eyes == (t % 24 == 23 ? .blink : .open))
         }
     }
 
@@ -169,27 +203,30 @@ struct HawaraTemplateTests {
                 #expect(jsError == nil)
                 let f = HawaraSprite.frame(state, t: t)
                 #expect(v.forProperty("w").toInt32() == Int32(f.columns))
-                #expect(v.forProperty("h").toInt32() == Int32(HawaraSprite.rowCount))
-                #expect(Set(pixels(v.forProperty("d").toString())) == f.figure, "\(state) t=\(t)")
-                let card = rects(v.forProperty("karteD").toString())
+                #expect(v.forProperty("h").toInt32() == Int32(f.rows.count))
+                let top = f.rows.lowerBound
+                #expect(Set(pixels(v.forProperty("d").toString(), top: top)) == f.figure, "\(state) t=\(t)")
+                let card = rects(v.forProperty("karteD").toString(), top: top)
                 #expect(card == (f.card.map { [$0] } ?? []), "\(state) t=\(t)")
-                #expect(Set(pixels(v.forProperty("zeichenD").toString())) == Set(f.mark), "\(state) t=\(t)")
+                #expect(Set(pixels(v.forProperty("zeichenD").toString(), top: top)) == Set(f.mark), "\(state) t=\(t)")
+                #expect(Set(pixels(v.forProperty("schlafD").toString(), top: top)) == Set(f.sleepMarks.joined()), "\(state) t=\(t)")
                 #expect(v.forProperty("farbe").toString() == (f.isAccent ? "#D97757" : "#141413"))
+                #expect(v.forProperty("zeichenFill").toString() == "#D97757")
             }
         }
     }
 
-    /// `M x (y+1) h w v h h -w z` je Rechteck (px = 1).
-    private func rects(_ d: String) -> [HawaraSprite.Rect] {
+    /// `M x (y - oberste Zeile) h w v h h -w z` je Rechteck (px = 1).
+    private func rects(_ d: String, top: Int) -> [HawaraSprite.Rect] {
         let re = try! NSRegularExpression(pattern: #"M(-?\d+) (-?\d+)h(\d+)v(\d+)h-\d+z"#)
         return re.matches(in: d, range: NSRange(d.startIndex..., in: d)).map { m in
             let n = (1...4).map { Int((d as NSString).substring(with: m.range(at: $0)))! }
-            return HawaraSprite.Rect(x: n[0], y: n[1] - 1, width: n[2], height: n[3])
+            return HawaraSprite.Rect(x: n[0], y: n[1] + top, width: n[2], height: n[3])
         }
     }
 
-    private func pixels(_ d: String) -> [P] {
-        rects(d).flatMap { r in (0..<r.height).flatMap { dy in (0..<r.width).map { P(r.x + $0, r.y + dy) } } }
+    private func pixels(_ d: String, top: Int) -> [P] {
+        rects(d, top: top).flatMap { r in (0..<r.height).flatMap { dy in (0..<r.width).map { P(r.x + $0, r.y + dy) } } }
     }
 }
 

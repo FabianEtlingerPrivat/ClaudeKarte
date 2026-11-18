@@ -152,11 +152,13 @@ Automatisch geprüft sind Bilder, Zustandswahl, Signatur und CPU (siehe [ABNAHME
 
 ### Hawara schläft
 
-- [ ] `build/ClaudeKarte.app` auf dem üblichen Hook-Port starten. Ohne Claude-Code-Sitzung fünf Minuten warten. Die Augen gehen zu, das Z schwebt langsam nach oben und im Menükopf steht „schläft“.
+- [ ] `build/ClaudeKarte.app` auf dem üblichen Hook-Port starten. Ohne Claude-Code-Sitzung fünf Minuten warten. Im Menükopf steht „schläft“. Die Figur steht gerade und still. Beide Arme, alle vier Beine und die waagerecht geschlossenen Augen sind erkennbar.
+- [ ] Die orangefarbenen Z in drei Größen steigen nach rechts oben, lösen sich einzeln auf und beginnen unten neu. In etwa 3,3 s wiederholt sich die Schleife. Die Figur und die Z passen vollständig in die Menüleiste.
 - [ ] Aus dem Schlaf eine Claude-Code-Sitzung öffnen und einen Prompt abschicken. Der Hawara wacht beim ersten Hook auf und zeigt beim Prompt „arbeitet“.
 - [ ] Eine Antwort fertig werden lassen und die Sitzung offen lassen. Nach fünf Minuten ab dem letzten Hook schläft der Hawara wieder. Falls Claude Code danach `idle_prompt` sendet, laufen die fünf Minuten ab dieser Meldung.
 - [ ] Eine Frage oder Freigabe länger als fünf Minuten offen lassen. Nach zwei Minuten leuchtet der Kartenrand kurz orange und der Hawara winkt schneller. Er bleibt orange, bis die Karte erledigt ist.
-- [ ] Bei heller und dunkler Menüleiste prüfen, ob das Z und die geschlossenen Augen zu erkennen sind. Mit *Bewegung reduzieren* bleibt das Z stehen. Der Hawara schläft weiter nach fünf Minuten ein und wacht beim nächsten Hook auf.
+- [ ] Bei heller Menüleiste ist die Figur schwarz, bei dunkler weiß. Die Z sind in beiden Fällen orange und gut zu erkennen. Die Farbe der Figur passt sich auch an, wenn die Menüleiste während des Schlafs ihr Erscheinungsbild wechselt.
+- [ ] Mit *Bewegung reduzieren* stehen die Z still. Der Hawara schläft nach fünf Minuten ein und wacht beim nächsten Hook auf. Auch im Standbild folgt die Figurenfarbe der hellen oder dunklen Menüleiste.
 - [ ] Bei *Nicht stören* eine Freigabe auslösen. Der Hawara wacht auf und winkt orange, die Karte bleibt eingeklappt. Aktivität in einem ausgeblendeten OpenBot-Projekt lässt den Hawara weiterschlafen.
 
 ## v3: Fokus, Bildschirm an Claude, Plan-Karte, Immer erlauben, Zurückspringen, Menü

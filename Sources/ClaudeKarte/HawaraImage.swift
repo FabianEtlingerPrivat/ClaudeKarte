@@ -3,15 +3,11 @@ import KarteCore
 
 /// Macht aus einem Bild des Hawara (`HawaraSprite.Frame`) das Menüleisten-Symbol.
 ///
-/// 1,5 pt je Rasterpixel, gezeichnet als Bitmap in doppelter Auflösung (@2x: 3 × 3 Gerätepixel je Rasterpixel),
-/// ohne Kantenglättung. Ruhe, Schlaf, Arbeitet, Fertig und Fehler sind Schablonen (macOS färbt sie hell oder dunkel),
-/// „Frage“ ist farbig: orange Figur, weiße Karte mit dünnem dunklen Rand und orangem „!“, daneben die Zahl offener Karten.
+/// Scharfe Bitmap in doppelter Auflösung, mit 3 × 3 Gerätepixeln pro Rasterpixel (im Schlaf 2 × 2).
+/// Bei „Frage“ und im Schlaf bleiben die orangefarbenen Teile beim Zeichnen in der Menüleiste erhalten.
 enum HawaraImage {
-    static let pointsPerPixel: CGFloat = 1.5
     static let scale: CGFloat = 2
-    /// Gerätepixel je Rasterpixel.
-    static let devicePixels = Int(pointsPerPixel * scale)
-    /// Rand rundum (ein Gerätepixel), damit die äußere Hälfte des Kartenrands nicht abgeschnitten wird.
+    /// Rand rundum für den Kartenrand und den Schatten der Z.
     static let inset = 1
     /// Abstand zwischen Figur und Zahl (wie in der Vorlage: 4 px).
     static let badgeGap: CGFloat = 4
@@ -21,15 +17,20 @@ enum HawaraImage {
     /// Rand der weißen Karte (Vorlage: rgba(0,0,0,0.3), 1 px = 1 pt).
     static let cardBorder = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.3)
 
+    static func devicePixels(for frame: HawaraSprite.Frame) -> Int {
+        frame.state == .sleeping ? 2 : 3
+    }
+
     static func badgeText(_ badge: String) -> NSAttributedString {
         NSAttributedString(string: badge, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold), .foregroundColor: accent])
     }
 
-    static func image(_ frame: HawaraSprite.Frame, badge: String?) -> NSImage {
-        let d = devicePixels
+    static func image(_ frame: HawaraSprite.Frame, badge: String?, dark: Bool = false) -> NSImage {
+        let d = devicePixels(for: frame)
         let spriteWidth = frame.columns * d + 2 * inset
-        let height = HawaraSprite.rowCount * d + 2 * inset
+        let rows = frame.rows
+        let height = rows.count * d + 2 * inset
         let text = frame.isAccent ? badge.map(badgeText) : nil
         let textWidth = text.map { Int(ceil(($0.size().width + badgeGap) * scale)) } ?? 0
         let width = spriteWidth + textWidth
@@ -39,12 +40,20 @@ enum HawaraImage {
         ctx.setShouldAntialias(false)
         ctx.setAllowsAntialiasing(false)
         ctx.interpolationQuality = .none
-        // Rasterzeile y (−1…9) in Gerätepixeln, Ursprung unten links.
+        // Rasterzeile y in Gerätepixeln, Ursprung unten links.
         func rect(_ x: Int, _ y: Int, _ w: Int, _ h: Int) -> CGRect {
-            CGRect(x: inset + x * d, y: height - inset - (y + 1 + h) * d, width: w * d, height: h * d)
+            CGRect(x: inset + x * d, y: height - inset - (y - rows.lowerBound + h) * d, width: w * d, height: h * d)
         }
-        ctx.setFillColor(frame.isAccent ? accent.cgColor : CGColor(gray: 0, alpha: 1))
+        ctx.setFillColor(frame.isAccent ? accent.cgColor : CGColor(gray: dark ? 1 : 0, alpha: 1))
         for p in frame.figure { ctx.fill(rect(p.x, p.y, 1, 1)) }
+        let sleepMarks = frame.sleepMarks.joined()
+        if !dark {
+            // Ein Gerätepixel Schatten erhöht den Kontrast der Z auf der hellen Leiste.
+            ctx.setFillColor(CGColor(gray: 0.24, alpha: 1))
+            for p in sleepMarks { ctx.fill(rect(p.x, p.y, 1, 1).offsetBy(dx: 1, dy: -1)) }
+        }
+        ctx.setFillColor(accent.cgColor)
+        for p in sleepMarks { ctx.fill(rect(p.x, p.y, 1, 1)) }
         if let card = frame.card {
             let r = rect(card.x, card.y, card.width, card.height)
             ctx.setFillColor(.white)
@@ -74,7 +83,7 @@ enum HawaraImage {
         rep.size = points
         let image = NSImage(size: points)
         image.addRepresentation(rep)
-        image.isTemplate = !frame.isAccent
+        image.isTemplate = frame.isTemplate
         image.accessibilityDescription = "\(KarteInfo.name): \(description(frame.state))"
         return image
     }

@@ -70,9 +70,9 @@ In der Menüleiste steht der Claude-Code-Hawara, eine kleine Pixel-Figur (Vorlag
 | Frage / Freigabe | Eine Karte ist offen oder eine Sitzung wartet auf dich. | Wird orange (#D97757) und winkt mit einer weißen Karte mit orangem „!“. Daneben steht in Orange die Zahl offener Karten. |
 | Fertig | Nach jedem Stop, etwa 3 s lang. | Hüpft, reißt die Arme hoch, Augen als ^ ^. Danach Ruhe. |
 | Fehler | Der lokale Server läuft nicht (z. B. Port belegt). | Augen als x x, die Arme hängen, keine Bewegung. |
-| Schläft | Seit fünf Minuten kam kein Hook an, keine Sitzung arbeitet und nichts wartet auf dich. | Schließt die Augen und lässt ein kleines Z aufsteigen, bis ihn der nächste Hook weckt. |
+| Schläft | Seit fünf Minuten kam kein Hook an, keine Sitzung arbeitet und nichts wartet auf dich. | Steht mit geschlossenen Augen still. Über ihm steigen orange Z in drei Größen nach rechts oben und lösen sich auf, bis ihn der nächste Hook weckt. |
 
-Fragen, Fehler und Arbeit haben in dieser Reihenfolge Vorrang vor „fertig“, „bereit“ und „schläft“. Nach Ablauf der Ruhefrist steht „schläft“ im Menükopf, auch ohne offene Sitzung. Die Figur hat 1,5 pt je Rasterpixel und wird in doppelter Auflösung ohne Kantenglättung gezeichnet. Ein Takt dauert 150 ms. Die App zeichnet nur, wenn sich das Bild ändert, in Ruhe also nur zum Blinzeln. Im Leerlauf braucht sie etwa 0,2 % CPU, während der Animation etwa 1,3 % (Messung: `scripts/cpu.py`, Belege in [ABNAHME-HAWARA.md](ABNAHME-HAWARA.md)). Ist in den Bedienungshilfen *Bewegung reduzieren* an, steht er still.
+Fragen, Fehler und Arbeit haben in dieser Reihenfolge Vorrang vor „fertig“, „bereit“ und „schläft“. Nach Ablauf der Ruhefrist steht „schläft“ im Menükopf, auch ohne offene Sitzung. Die Figur wird in doppelter Auflösung ohne Kantenglättung gezeichnet. Ein Rasterpixel misst normalerweise 1,5 pt, im Schlaf 1 pt, damit die ganze Figur samt Z in die Menüleiste passt. Ein Takt dauert 150 ms, die elf Schlafbilder wiederholen sich nach 3,3 s. Die App zeichnet nur, wenn sich das Bild ändert, in Ruhe also nur zum Blinzeln. Im Leerlauf braucht sie etwa 0,2 % CPU, während der Animation etwa 1,3 % (Messung: `scripts/cpu.py`, Belege in [ABNAHME-HAWARA.md](ABNAHME-HAWARA.md)). Ist in den Bedienungshilfen *Bewegung reduzieren* an, steht auch die Schlafanimation still.
 
 ### App-Icon
 
