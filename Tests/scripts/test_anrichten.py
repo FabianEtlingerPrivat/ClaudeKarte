@@ -488,7 +488,7 @@ class CodexTests(Base):
     def test_preset_uebernimmt_codex_und_prueft_aufwand(self):
         self.run_tool("rolle", "codex", "--aufwand", "ultra", "--apply", "--yes")
         self.assertFalse(os.path.exists(self.settings))
-        self.assertIn("geht nicht", self.run_fail("rolle", "codex", "--aufwand", "xhigh", "--apply", "--yes"))
+        self.assertIn("geht nicht", self.run_fail("rolle", "codex", "--aufwand", "extrem", "--apply", "--yes"))
         self.assertIn("ungültige Modell-ID", self.run_fail("rolle", "codex", "--modell", "mit leerzeichen"))
         self.run_tool("speichern", "Mit Codex", "--apply", "--yes")
         self.run_tool("preset", "Sparsam", "--apply", "--yes")

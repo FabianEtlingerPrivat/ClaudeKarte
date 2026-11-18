@@ -26,8 +26,8 @@ def besetzung_laden(pfad):
     modell, aufwand = besetzung["modell"], besetzung["aufwand"]
     if not isinstance(modell, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", modell):
         raise ValueError(f"{pfad} enthält eine ungültige Modell-ID.")
-    if aufwand not in ("low", "medium", "high", "ultra"):
-        raise ValueError(f"{pfad} enthält einen ungültigen Aufwand (low, medium, high oder ultra).")
+    if aufwand not in ("low", "medium", "high", "xhigh", "max", "ultra"):
+        raise ValueError(f"{pfad} enthält einen ungültigen Aufwand (low, medium, high, xhigh, max oder ultra).")
     return modell, aufwand
 
 

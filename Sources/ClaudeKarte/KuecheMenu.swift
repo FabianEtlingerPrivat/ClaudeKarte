@@ -69,7 +69,8 @@ extension AppController {
         case .loaded(let b, _):
             brigade = b
         }
-        let model = KuecheMenu.make(brigade: brigade, busy: kuecheBusy, configuredCodexModel: Self.configuredCodexModel())
+        let model = KuecheMenu.make(brigade: brigade, busy: kuecheBusy, configuredCodexModel: Self.configuredCodexModel(),
+                                  availableCodexModels: Self.cachedCodexModels())
         item.title = model.title
 
         sub.addItem(.sectionHeader(title: "Presets"))
@@ -147,6 +148,18 @@ extension AppController {
         }
         info(KuecheMenu.note)
         return item
+    }
+
+    private static func codexHome() -> URL {
+        if let path = ProcessInfo.processInfo.environment["CODEX_HOME"], !path.isEmpty {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
+    }
+
+    private static func cachedCodexModels() -> [String] {
+        guard let data = try? Data(contentsOf: codexHome().appendingPathComponent("models_cache.json")) else { return [] }
+        return Brigade.codexModels(inCache: data)
     }
 
     private static func configuredCodexModel() -> String? {

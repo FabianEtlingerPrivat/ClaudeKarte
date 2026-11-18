@@ -39,7 +39,7 @@ public struct Brigade: Sendable, Equatable {
             switch self {
             case .berater: []
             case .sous: ["low", "medium", "high", "xhigh"]
-            case .codex: ["low", "medium", "high", "ultra"]
+            case .codex: ["low", "medium", "high", "xhigh", "max", "ultra"]
             default: Brigade.efforts
             }
         }
@@ -48,7 +48,7 @@ public struct Brigade: Sendable, Equatable {
         public var models: [String] {
             switch self {
             case .berater: Brigade.aliases + [Brigade.advisorOff]
-            case .codex: [Brigade.codexDefault.model]
+            case .codex: Brigade.codexModels
             default: Brigade.aliases
             }
         }
@@ -78,6 +78,26 @@ public struct Brigade: Sendable, Equatable {
     public static let efforts = ["low", "medium", "high", "xhigh", "max"]
     public static let advisorOff = "off"
     public static let codexDefault = Cast(model: "gpt-6.2-sol", effort: "high")
+
+    /// Die guten Codex-Modelle zum Anklicken (Stand `~/.codex/models_cache.json`, nur sichtbare). Das Menü hängt
+    /// zusätzlich an, was die Codex-Modellliste und die config.toml auf diesem Mac kennen. „ultra“ kennt GPT-6-Luna und
+    /// GPT-5.6-Luna nicht; dann meldet Codex selbst den Fehler.
+    public static let codexModels = [
+        "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra",
+        "gpt-6-sol", "gpt-6-astra", "gpt-6-luna",
+        "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+    ]
+
+    /// Sichtbare Modelle aus `models_cache.json` (`visibility == "list"`), in der Reihenfolge der Datei.
+    public static func codexModels(inCache json: Data) -> [String] {
+        guard let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let models = root["models"] as? [[String: Any]] else { return [] }
+        return models.compactMap { entry in
+            guard entry["visibility"] as? String == "list", let slug = entry["slug"] as? String,
+                  isCodexModelID(slug) else { return nil }
+            return slug
+        }
+    }
     /// Name der Besetzung, die zu keinem Preset passt (reserviert).
     public static let custom = "Eigenes"
     public static let maxNameLength = 40
@@ -277,7 +297,8 @@ public struct KuecheMenu: Sendable, Equatable {
 
     public static let note = "Sofort: Agents, Skills, Berater an/aus · Berater-Modell nach /clear · Sous Chef ab der nächsten Sitzung"
 
-    public static func make(brigade: Brigade, busy: Bool, configuredCodexModel: String? = nil) -> KuecheMenu {
+    public static func make(brigade: Brigade, busy: Bool, configuredCodexModel: String? = nil,
+                            availableCodexModels: [String] = []) -> KuecheMenu {
         let active = brigade.activePreset
         var presets = brigade.presets.map {
             Choice(title: $0.name, isOn: $0.name == active, isEnabled: !busy, command: .preset($0.name))
@@ -288,8 +309,10 @@ public struct KuecheMenu: Sendable, Equatable {
         let roles = Brigade.Role.allCases.map { role -> RoleMenu in
             let cast = brigade.roles[role]
             var modelNames = role.models
-            if role == .codex, let configuredCodexModel, !modelNames.contains(configuredCodexModel) {
-                modelNames.append(configuredCodexModel)
+            if role == .codex {
+                for extra in availableCodexModels + [configuredCodexModel].compactMap({ $0 }) where !modelNames.contains(extra) {
+                    modelNames.append(extra)
+                }
             }
             if let current = cast?.model, !modelNames.contains(current) { modelNames.append(current) }
             let models = modelNames.map {

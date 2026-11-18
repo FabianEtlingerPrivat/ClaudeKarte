@@ -66,7 +66,7 @@ ROLLEN_AUFGABE = {
 AUFWAENDE = ["low", "medium", "high", "xhigh", "max"]
 # settings.json nimmt „max“ nicht an (nur /effort, --effort oder die Umgebungsvariable).
 AUFWAENDE_SOUS = ["low", "medium", "high", "xhigh"]
-AUFWAENDE_CODEX = ["low", "medium", "high", "ultra"]
+AUFWAENDE_CODEX = ["low", "medium", "high", "xhigh", "max", "ultra"]
 CODEX_STANDARD = {"modell": "gpt-6.2-sol", "aufwand": "high"}
 CODEX_MODELL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]*")
 # Kurzname → volle ID, nur für den Schlüssel in modelSettings (model selbst bleibt der Kurzname, den Claude Code

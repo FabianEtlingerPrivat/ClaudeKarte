@@ -102,7 +102,7 @@ class CodexAbgabeTests(unittest.TestCase):
         leer = self.ausfuehren(stdin=" \n")
         self.assertEqual(leer.returncode, 2)
         self.assertIn("Die Aufgabe ist leer", leer.stderr)
-        self.besetzung("gpt-6.2-sol", "xhigh")
+        self.besetzung("gpt-6.2-sol", "extrem")
         aufwand = self.ausfuehren("--trocken")
         self.assertEqual(aufwand.returncode, 2)
         self.assertIn("ungültigen Aufwand", aufwand.stderr)

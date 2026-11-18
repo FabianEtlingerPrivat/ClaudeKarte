@@ -45,7 +45,7 @@ struct BrigadeTests {
 
     @Test func rejectsInvalidCodexCastAndUnknownRoles() throws {
         var casts = alteBesetzung(try templateBrigade().roles)
-        casts["codex"] = ["modell": "gpt-6.2-sol", "aufwand": "xhigh"]
+        casts["codex"] = ["modell": "gpt-6.2-sol", "aufwand": "extrem"]
         let badEffort = try JSONSerialization.data(withJSONObject: ["version": 1, "rollen": casts, "presets": []])
         #expect(Brigade.parse(badEffort) == nil)
         casts["fremd"] = casts.removeValue(forKey: "codex")
@@ -192,22 +192,34 @@ struct KuecheMenuTests {
         #expect(koch.models.last?.isOn == true)
     }
 
+    @Test func codexModelsFromCacheListOnlyVisibleOnes() throws {
+        let json = Data("""
+        {"models": [{"slug": "gpt-9-neu", "visibility": "list"}, {"slug": "gpt-reserve", "visibility": "hide"},
+                    {"slug": "kaputt id", "visibility": "list"}, {"slug": "gpt-6.2-sol", "visibility": "list"}]}
+        """.utf8)
+        #expect(Brigade.codexModels(inCache: json) == ["gpt-9-neu", "gpt-6.2-sol"])
+        #expect(Brigade.codexModels(inCache: Data("kein json".utf8)).isEmpty)
+        let menu = KuecheMenu.make(brigade: try templateBrigade(), busy: false, availableCodexModels: ["gpt-9-neu", "gpt-6.2-sol"])
+        let codex = try #require(menu.roles.first { $0.role == .codex })
+        #expect(codex.models.map(\.title) == Brigade.codexModels + ["gpt-9-neu"])
+    }
+
     @Test func codexHasOwnChoicesAndFreeEntry() throws {
         var brigade = try templateBrigade()
         brigade.roles[.codex] = .init(model: "anbieter/aktuell", effort: "ultra")
         let menu = KuecheMenu.make(brigade: brigade, busy: false, configuredCodexModel: "anbieter/konfiguriert")
         let codex = try #require(menu.roles.first { $0.role == .codex })
         #expect(codex.title == "Codex: anbieter/aktuell · äußerst hoch")
-        #expect(codex.models.map(\.title) == ["gpt-6.2-sol", "anbieter/konfiguriert", "anbieter/aktuell"])
-        #expect(codex.models[1].command == .role(.codex, model: "anbieter/konfiguriert", effort: nil))
-        #expect(codex.models[2].isOn)
-        #expect(codex.efforts.map(\.title) == ["niedrig", "mittel", "hoch", "äußerst hoch"])
+        #expect(codex.models.map(\.title) == Brigade.codexModels + ["anbieter/konfiguriert", "anbieter/aktuell"])
+        #expect(codex.models[Brigade.codexModels.count].command == .role(.codex, model: "anbieter/konfiguriert", effort: nil))
+        #expect(codex.models.last?.isOn == true)
+        #expect(codex.efforts.map(\.title) == ["niedrig", "mittel", "hoch", "sehr hoch", "maximal", "äußerst hoch"])
         #expect(codex.efforts[2].command == .role(.codex, model: nil, effort: "high"))
-        #expect(codex.efforts[3].isOn)
+        #expect(codex.efforts[5].isOn)
         #expect(menu.roles.filter(\.canEnterModel).map(\.role) == [.codex])
 
         let busy = KuecheMenu.make(brigade: brigade, busy: true, configuredCodexModel: "gpt-6.2-sol")
-        #expect(busy.roles.last?.models.map(\.title) == ["gpt-6.2-sol", "anbieter/aktuell"])
+        #expect(busy.roles.last?.models.map(\.title) == Brigade.codexModels + ["anbieter/aktuell"])
         #expect(busy.roles.last?.canEnterModel == false)
     }
 
