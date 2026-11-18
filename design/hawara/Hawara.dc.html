@@ -20,7 +20,7 @@ body{margin:0}
 </svg>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"zustand":{"editor":"enum","options":["ruhe","arbeitet","frage","fertig","fehler","hoch"],"default":"frage"},"px":{"editor":"float","default":12,"min":1,"max":40,"step":0.5},"ink":{"editor":"color","default":"#141413"},"akzent":{"editor":"color","default":"#D97757"},"karte":{"editor":"enum","options":["weiss","schwarz"],"default":"weiss"},"bild":{"editor":"int","default":-1},"$preview":{"width":252,"height":132}}'>
+<script type="text/x-dc" data-dc-script data-props='{"zustand":{"editor":"enum","options":["ruhe","schlaf","arbeitet","frage","fertig","fehler","hoch"],"default":"frage"},"px":{"editor":"float","default":12,"min":1,"max":40,"step":0.5},"ink":{"editor":"color","default":"#141413"},"akzent":{"editor":"color","default":"#D97757"},"karte":{"editor":"enum","options":["weiss","schwarz"],"default":"weiss"},"bild":{"editor":"int","default":-1},"$preview":{"width":252,"height":132}}'>
 class Component extends DCLogic {
   componentDidMount() {
     this.timer = setInterval(() => {
@@ -49,6 +49,8 @@ class Component extends DCLogic {
     const blinzeln = t % 24 === 23;
     if (z === 'ruhe') {
       if (blinzeln) augen = 'zu';
+    } else if (z === 'schlaf') {
+      augen = 'zu';
     } else if (z === 'arbeitet') {
       const f = Math.floor(t / 2) % 2;
       armL = f ? 3 : 5;
@@ -73,8 +75,11 @@ class Component extends DCLogic {
     }
     const g = {};
     const put = (x, y) => { g[x + ',' + y] = 1; };
-    const weg = (x, y) => { delete g[x + ',' + (y + dy)]; };
-    for (let y = 0; y < 8; y++) for (let x = 2; x < 14; x++) put(x, y + dy);
+    const weg = (x, y) => { delete g[x + ',' + (y + (z === 'schlaf' ? 1 : dy))]; };
+    for (let y = z === 'schlaf' ? 2 : 0; y < 8; y++) {
+      const rand = z === 'schlaf' && y < 4 ? 12 : 14;
+      for (let x = 2; x < rand; x++) put(x, y + dy);
+    }
     for (let y = 0; y < 2; y++) {
       put(0, armL + y + dy); put(1, armL + y + dy);
       put(14, armR + y + dy); put(15, armR + y + dy);
@@ -89,6 +94,11 @@ class Component extends DCLogic {
       x: [[3, 1], [5, 1], [4, 2], [3, 3], [5, 3]]
     }[augen];
     augenPx.forEach(([x, y]) => { weg(x, y); weg(15 - x, y); });
+    if (z === 'schlaf') {
+      const y = -(Math.floor(t / 12) % 2);
+      for (let x = 13; x <= 15; x++) { put(x, y); put(x, y + 2); }
+      put(14, y + 1);
+    }
     const r = (x, y, w, h) => 'M' + x * px + ' ' + (y + 1) * px + 'h' + w * px + 'v' + h * px + 'h' + -(w * px) + 'z';
     let d = '';
     for (let y = -1; y < 10; y++) {

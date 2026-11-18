@@ -67,6 +67,8 @@ public struct MenuModel: Sendable, Equatable {
     public static let maxCardsPerSession = 5
     /// So lange bleibt eine fertige Sitzung (ohne offene Karte) im Menü stehen.
     public static let doneVisibleFor: TimeInterval = 30 * 60
+    /// So lange wartet der Hawara nach dem letzten Hook, bevor er einschläft.
+    public static let sleepDelay: TimeInterval = 5 * 60
     static let titleChars = 60
 
     public var pendingCount: Int
@@ -75,6 +77,16 @@ public struct MenuModel: Sendable, Equatable {
     public var sessions: [Session]
     /// Sichtbare Sitzungen ohne offene Karte, die wegen der Höchstzahl nicht mehr aufgeführt werden.
     public var hiddenSessions: Int
+    public var hawaraState: HawaraSprite.State
+
+    public var headerTitle: String {
+        let title = "\(KarteInfo.name) \(KarteInfo.version)"
+        return hawaraState == .sleeping ? title + " · schläft" : title
+    }
+
+    public static func sleepDeadline(after lastActivity: Date) -> Date {
+        lastActivity.addingTimeInterval(sleepDelay)
+    }
 
     /// Zahl neben dem Menüleisten-Symbol (nur wenn etwas offen ist).
     public var badge: String? {
@@ -93,7 +105,17 @@ public struct MenuModel: Sendable, Equatable {
         }
     }
 
-    public static func make(sessions: [SessionInfo], queue: [PendingItem], selectedID: UUID?, now: Date = Date()) -> MenuModel {
+    public static func make(sessions: [SessionInfo], queue: [PendingItem], selectedID: UUID?, now: Date = Date(),
+                            serverError: Bool = false, lastStop: Date? = nil, sleepAt: Date? = nil) -> MenuModel {
+        let sleepDue = sleepAt.map { now >= $0 } ?? false
+        // Eine Leerlauf-Meldung nach „fertig“ oder „bereit“ weckt den Hawara, hält ihn aber nur bis zur Ruhefrist wach.
+        func isIdleAfterDeadline(_ info: SessionInfo) -> Bool {
+            sleepDue && info.phase == .waiting && (info.idlePromptFrom == .idle || info.idlePromptFrom == .done)
+        }
+        let waiting = !queue.isEmpty || sessions.contains { $0.phase == .waiting && !isIdleAfterDeadline($0) }
+        let hawaraState = HawaraSprite.state(waiting: waiting, serverError: serverError,
+                                            working: sessions.contains { $0.phase == .working }, lastStop: lastStop,
+                                            now: now, sleepDue: sleepDue)
         // Sitzungen mit offenen Karten zuerst (in der Reihenfolge ihrer ältesten Karte), dann nach letzter Aktivität.
         // Sitzungen ohne offene Karte nur, wenn sie arbeiten, warten oder seit höchstens 30 min fertig sind.
         var order: [String] = []
@@ -111,7 +133,12 @@ public struct MenuModel: Sendable, Equatable {
             }
             let info = known[sid]
             let project = info?.projectName ?? items.first?.projectName ?? "Claude"
-            let status = info?.statusText ?? "wartet auf dich"
+            let status = info.map { session in
+                if items.isEmpty && isIdleAfterDeadline(session) {
+                    return session.idlePromptFrom == .done ? "fertig" : "bereit"
+                }
+                return session.statusText
+            } ?? "wartet auf dich"
             result.append(Session(
                 id: sid,
                 project: text(project, 40),
@@ -122,13 +149,14 @@ public struct MenuModel: Sendable, Equatable {
                 branch: info?.branch.map { text($0, 30) },
                 tasks: info.flatMap { taskLine($0.tasks) }))
         }
-        let waiting = !queue.isEmpty || sessions.contains { $0.phase == .waiting }
-        return MenuModel(pendingCount: queue.count, isWaiting: waiting, sessions: result, hiddenSessions: hidden)
+        return MenuModel(pendingCount: queue.count, isWaiting: waiting, sessions: result, hiddenSessions: hidden,
+                         hawaraState: hawaraState)
     }
 
     @MainActor
-    public static func make(store: KarteStore, now: Date = Date()) -> MenuModel {
-        make(sessions: Array(store.sessions.values), queue: store.queue, selectedID: store.current?.id, now: now)
+    public static func make(store: KarteStore, now: Date = Date(), serverError: Bool = false) -> MenuModel {
+        make(sessions: Array(store.sessions.values), queue: store.queue, selectedID: store.current?.id, now: now,
+             serverError: serverError, lastStop: store.lastStopAt, sleepAt: sleepDeadline(after: store.lastHookActivityAt))
     }
 
     /// Einzeiliger Titel einer offenen Karte, z. B. „Befehl ausführen: git status" oder „Frage: Welche Farbe?".
@@ -162,7 +190,6 @@ extension HawaraSprite {
     /// Zustand des Menüleisten-Symbols aus dem Store (wie `updateStatusIcon` der App).
     @MainActor
     public static func state(store: KarteStore, serverError: Bool, now: Date) -> State {
-        state(waiting: MenuModel.make(store: store).isWaiting, serverError: serverError,
-              working: store.sessions.values.contains { $0.phase == .working }, lastStop: store.lastStopAt, now: now)
+        MenuModel.make(store: store, now: now, serverError: serverError).hawaraState
     }
 }

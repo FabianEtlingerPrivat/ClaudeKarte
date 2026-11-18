@@ -150,6 +150,15 @@ Automatisch geprüft sind Bilder, Zustandswahl, Signatur und CPU (siehe [ABNAHME
 - [ ] Systemeinstellungen → Bedienungshilfen → Anzeige → *Bewegung reduzieren* an: Der Hawara steht in jedem Zustand still, wechselt aber weiter den Zustand
 - [ ] Menü → *App-Icon*: Haken bei A, die vier Icons sind zu sehen. Finder (`/Applications`) und Aktivitätsanzeige zeigen Icon A
 
+### Hawara schläft
+
+- [ ] `build/ClaudeKarte.app` auf dem üblichen Hook-Port starten. Ohne Claude-Code-Sitzung fünf Minuten warten. Die Augen gehen zu, das Z schwebt langsam nach oben und im Menükopf steht „schläft“.
+- [ ] Aus dem Schlaf eine Claude-Code-Sitzung öffnen und einen Prompt abschicken. Der Hawara wacht beim ersten Hook auf und zeigt beim Prompt „arbeitet“.
+- [ ] Eine Antwort fertig werden lassen und die Sitzung offen lassen. Nach fünf Minuten ab dem letzten Hook schläft der Hawara wieder. Falls Claude Code danach `idle_prompt` sendet, laufen die fünf Minuten ab dieser Meldung.
+- [ ] Eine Frage oder Freigabe länger als fünf Minuten offen lassen. Nach zwei Minuten leuchtet der Kartenrand kurz orange und der Hawara winkt schneller. Er bleibt orange, bis die Karte erledigt ist.
+- [ ] Bei heller und dunkler Menüleiste prüfen, ob das Z und die geschlossenen Augen zu erkennen sind. Mit *Bewegung reduzieren* bleibt das Z stehen. Der Hawara schläft weiter nach fünf Minuten ein und wacht beim nächsten Hook auf.
+- [ ] Bei *Nicht stören* eine Freigabe auslösen. Der Hawara wacht auf und winkt orange, die Karte bleibt eingeklappt. Aktivität in einem ausgeblendeten OpenBot-Projekt lässt den Hawara weiterschlafen.
+
 ## v3: Fokus, Bildschirm an Claude, Plan-Karte, Immer erlauben, Zurückspringen, Menü
 
 > **Stand 24.10.2026:** v3 ist auf dem Branch `v3` umgesetzt, aber **nicht gebaut und nicht installiert**: Die Sitzung lief auf Linux ohne Xcode. Die Logik in KarteCore ist mit Swift-Testing-Tests abgedeckt (unter Linux mit Swift 6.0.3 gelaufen, siehe [ABNAHME-V3.md](ABNAHME-V3.md)). Alles mit AppKit, SwiftUI und ScreenCaptureKit ist ungeprüft. Darum zuerst: `scripts/build.sh`, Fehler beheben, `swift test`, dann diese Liste.

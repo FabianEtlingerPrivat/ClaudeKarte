@@ -2,7 +2,7 @@ import Foundation
 
 /// Der Claude-Code-Hawara: die Pixel-Figur im Menüleisten-Symbol und in den App-Icons.
 ///
-/// Raster und Bilder 1:1 aus `design/hawara/Hawara.dc.html` (`renderVals`): Körper Spalten 2–13 × Zeilen 0–7,
+/// Raster und Bilder 1:1 aus `design/hawara/Hawara.dc.html` (`renderVals`): Körper meist Spalten 2–13 × Zeilen 0–7,
 /// Arme in den Spalten 0–1 und 14–15 (je 2 Zeilen hoch), Beine in den Spalten 3, 5, 10 und 12 ab Zeile 8,
 /// Augen als Löcher in Spalte 4 und gespiegelt in Spalte 11. Gezeichnet werden die Zeilen −1…9,
 /// bei „Frage“ 21 statt 16 Spalten (rechts die Karte in den Spalten 16–20).
@@ -12,6 +12,7 @@ import Foundation
 public enum HawaraSprite {
     public enum State: String, CaseIterable, Sendable {
         case idle = "ruhe"
+        case sleeping = "schlaf"
         case working = "arbeitet"
         /// Frage oder Freigabe wartet.
         case waiting = "frage"
@@ -80,11 +81,14 @@ public enum HawaraSprite {
     /// Bild `t` (ein Takt = 150 ms) im Zustand `state`, genau wie `renderVals` der Vorlage.
     public static func frame(_ state: State, t: Int) -> Frame {
         var dy = 0, eyes = Eyes.open, armL = 4, armR = 4, legs = [2, 2, 2, 2]
+        let headTop = state == .sleeping ? 2 : 0
         var cardY: Int?
         let blink = t % 24 == 23
         switch state {
         case .idle:
             if blink { eyes = .closed }
+        case .sleeping:
+            eyes = .closed
         case .working:
             let f = (t / 2) % 2
             armL = f == 1 ? 3 : 5
@@ -112,7 +116,11 @@ public enum HawaraSprite {
             eyes = .up
         }
         var g = Set<Pixel>()
-        for y in 0..<8 { for x in 2..<14 { g.insert(Pixel(x, y + dy)) } }
+        for y in headTop..<8 {
+            // Neben der gesenkten Stirn bleibt Platz für das Z.
+            let rightEdge = state == .sleeping && y < 4 ? 12 : 14
+            for x in 2..<rightEdge { g.insert(Pixel(x, y + dy)) }
+        }
         for y in 0..<2 {
             g.insert(Pixel(0, armL + y + dy)); g.insert(Pixel(1, armL + y + dy))
             g.insert(Pixel(14, armR + y + dy)); g.insert(Pixel(15, armR + y + dy))
@@ -120,9 +128,19 @@ public enum HawaraSprite {
         for (i, x) in [3, 5, 10, 12].enumerated() {
             for y in 0..<legs[i] { g.insert(Pixel(x, 8 + y + dy)) }
         }
+        let eyeOffset = state == .sleeping ? 1 : dy
         for p in eyes.holes {
-            g.remove(Pixel(p.x, p.y + dy))
-            g.remove(Pixel(15 - p.x, p.y + dy))
+            g.remove(Pixel(p.x, p.y + eyeOffset))
+            g.remove(Pixel(15 - p.x, p.y + eyeOffset))
+        }
+        if state == .sleeping {
+            // Das Z steigt nach 1,8 s um eine Zeile, die Figur bleibt stehen.
+            let y = -(t / 12 % 2)
+            for x in 13...15 {
+                g.insert(Pixel(x, y))
+                g.insert(Pixel(x, y + 2))
+            }
+            g.insert(Pixel(14, y + 1))
         }
         let columns = state == .waiting ? 21 : 16
         // Wie die Vorlage: nur was im Raster liegt, wird gezeichnet.
@@ -145,17 +163,20 @@ public enum HawaraSprite {
         return nil
     }
 
-    /// Welcher Zustand angezeigt wird. Vorrang: Frage > Fehler > Arbeitet > Fertig > Ruhe.
+    /// Welcher Zustand angezeigt wird. Vorrang von Frage, Fehler und Arbeit vor dem Schlaf.
     ///
     /// - Parameters:
     ///   - waiting: Eine Karte ist offen oder eine Sitzung wartet (`MenuModel.isWaiting`).
     ///   - serverError: Der lokale Server läuft nicht.
     ///   - working: Mindestens eine Sitzung arbeitet.
     ///   - lastStop: Zeit des letzten Stop (Claude ist fertig geworden).
-    public static func state(waiting: Bool, serverError: Bool, working: Bool, lastStop: Date?, now: Date) -> State {
+    ///   - sleepDue: Die Ruhezeit seit dem letzten Hook ist abgelaufen.
+    public static func state(waiting: Bool, serverError: Bool, working: Bool, lastStop: Date?, now: Date,
+                             sleepDue: Bool = false) -> State {
         if waiting { return .waiting }
         if serverError { return .error }
         if working { return .working }
+        if sleepDue { return .sleeping }
         if let lastStop, now >= lastStop, now.timeIntervalSince(lastStop) < doneDuration { return .done }
         return .idle
     }

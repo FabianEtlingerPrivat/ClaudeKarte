@@ -40,6 +40,41 @@ struct MenuModelTests {
         #expect(model.pendingCount == 0 && model.badge == nil && !model.isWaiting && model.sessions.isEmpty)
     }
 
+    @Test("Die Kopfzeile zeigt Schlaf, bis ein Hook eintrifft")
+    func headerShowsSleepUntilHookArrives() {
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let store = KarteStore(now: { clock })
+        let title = "\(KarteInfo.name) \(KarteInfo.version)"
+        #expect(MenuModel.make(store: store, now: clock).headerTitle == title)
+        clock.addTimeInterval(MenuModel.sleepDelay)
+        #expect(MenuModel.make(store: store, now: clock).headerTitle == "\(title) · schläft")
+        #expect(MenuModel.make(store: store, now: clock, serverError: true).headerTitle == title)
+        store.receiveStatus(hook(.sessionStart))
+        #expect(MenuModel.make(store: store, now: clock).headerTitle == title)
+    }
+
+    @Test("Leerlauf-Meldung zählt als Hook und erlaubt nach ihrer Ruhefrist den Schlaf")
+    func idlePromptResetsDeadlineWithoutBlockingSleep() {
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let store = KarteStore(now: { clock })
+        store.receiveStatus(hook(.stop))
+        clock.addTimeInterval(60)
+        var idlePrompt = hook(.notification)
+        idlePrompt.notificationType = "idle_prompt"
+        store.receiveStatus(idlePrompt)
+
+        clock.addTimeInterval(MenuModel.sleepDelay - 1)
+        #expect(MenuModel.make(store: store, now: clock).hawaraState == .waiting)
+        clock.addTimeInterval(1)
+        let sleeping = MenuModel.make(store: store, now: clock)
+        #expect(sleeping.hawaraState == .sleeping)
+        #expect(sleeping.sessions.map(\.status) == ["fertig"])
+
+        store.receiveStatus(hook(.notification))
+        clock.addTimeInterval(MenuModel.sleepDelay)
+        #expect(MenuModel.make(store: store, now: clock).hawaraState == .waiting)
+    }
+
     @Test func countsPerSessionWithStatusAndCards() throws {
         let store = KarteStore()
         store.receiveStatus(hook(.preToolUse, session: "w", tool: "Bash", input: bashLS, cwd: "/p/arbeit"))

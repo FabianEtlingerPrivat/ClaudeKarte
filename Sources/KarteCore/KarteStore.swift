@@ -302,6 +302,8 @@ public final class KarteStore {
     public private(set) var finished: FinishedCard?
     /// Zeit des letzten Stop (für das Hüpfen des Hawara in der Menüleiste).
     public private(set) var lastStopAt: Date?
+    /// Eingang des letzten Hooks oder, vor dem ersten Hook, Start des Stores.
+    public private(set) var lastHookActivityAt: Date
     /// Die vorn gezeigte Karte (Blättern). Ist immer gesetzt, solange etwas offen ist.
     public private(set) var selectedID: UUID?
     /// Seit wann die aktuelle Karte vorn steht (0,5-s-Sperre für Klicks und Tasten).
@@ -336,6 +338,7 @@ public final class KarteStore {
         self.config = config
         self.now = now
         self.gitBranch = gitBranch
+        self.lastHookActivityAt = now()
     }
 
     /// Die gewählte Karte, sonst die älteste.
@@ -385,6 +388,7 @@ public final class KarteStore {
 
     /// Freigabe-Anfrage (`PermissionRequest`). Hält die Antwort bis zur Entscheidung.
     public func receivePermission(_ input: HookInput, sink: ResponseSink) {
+        lastHookActivityAt = now()
         let tool = input.toolName ?? "?"
         touch(input, phase: .waiting)
         noteWork(input.sessionID)
@@ -405,6 +409,7 @@ public final class KarteStore {
 
     /// `PreToolUse` mit `AskUserQuestion`. Hält die Antwort bis zur Auswahl.
     public func receiveQuestion(_ input: HookInput, sink: ResponseSink) {
+        lastHookActivityAt = now()
         touch(input, phase: .waiting)
         guard input.toolName == "AskUserQuestion", let original = input.toolInput,
               let questions = Question.parseList(from: original) else {
@@ -419,6 +424,7 @@ public final class KarteStore {
 
     /// Alle übrigen Ereignisse: Status aktualisieren, sofort antworten.
     public func receiveStatus(_ input: HookInput) {
+        lastHookActivityAt = now()
         let sid = input.sessionID
         defer { noteWork(sid) }
         switch input.event {
