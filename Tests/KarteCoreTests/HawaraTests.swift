@@ -28,12 +28,12 @@ struct HawaraFrameTests {
         for state in HawaraSprite.State.allCases {
             for t in 0..<48 {
                 let f = HawaraSprite.frame(state, t: t)
-                #expect(f.columns == (state == .sleeping ? 25 : state == .waiting ? 21 : 16))
-                #expect(f.rows == (state == .sleeping ? -11...9 : -1...9))
+                #expect(f.columns == (state == .sleeping ? 22 : state == .waiting ? 21 : 16))
+                #expect(f.rows == -1...9)
                 #expect(f.figure.allSatisfy { HawaraSprite.rows.contains($0.y) && (0..<16).contains($0.x) }, "\(state) \(t)")
                 let letters = f.sleepMarks.flatMap { $0 }
-                #expect(letters.allSatisfy { f.rows.contains($0.y) && $0.y < 0 && (0..<f.columns).contains($0.x) })
-                #expect(Set(letters).count == letters.count)
+                #expect(letters.allSatisfy { f.rows.contains($0.y) && (14..<f.columns).contains($0.x) })
+                #expect(f.figure.isDisjoint(with: letters))
                 #expect(letters.isEmpty == (state != .sleeping))
                 if let c = f.card {
                     #expect(c.x + c.width <= f.columns && HawaraSprite.rows.contains(c.y) && HawaraSprite.rows.contains(c.y + c.height - 1))
@@ -60,49 +60,57 @@ struct HawaraFrameTests {
         let idle = HawaraSprite.frame(.idle, t: 0)
         let closedEyes: Set<P> = [P(4, 3), P(5, 3), P(10, 3), P(11, 3)]
         let body = idle.figure.union(holes(.open))
-        for t in 0..<22 {
+        for t in 0..<9 {
             let frame = HawaraSprite.frame(.sleeping, t: t)
             #expect(frame.figure == body.subtracting(closedEyes), "Takt \(t)")
             #expect(frame.eyes == .closed && frame.dy == 0)
-            #expect(frame.card == nil && frame.mark.isEmpty && !frame.isAccent && !frame.isTemplate)
+            #expect(frame.card == nil && frame.mark.isEmpty && frame.isAccent == false && frame.isTemplate == false)
         }
     }
 
-    @Test("Versetzte Z steigen nach rechts oben, wachsen und lösen sich auf")
+    @Test("Drei versetzte Z steigen nach rechts oben, wachsen, schrumpfen und verschwinden")
     func sleepMarksRiseAndVanish() throws {
-        let frames = stride(from: 0, to: 22, by: 2).map { HawaraSprite.frame(.sleeping, t: $0) }
-        for frame in frames {
-            let sizes = Set(frame.sleepMarks.map { pixels in
-                let width = Set(pixels.map(\.x)).count
-                let height = Set(pixels.map(\.y)).count
-                return width == height ? width : 0
-            })
-            #expect(sizes.isSuperset(of: [3, 4, 5]), "Ein 3×3-, ein 4×4- und ein 5×5-Z sind sichtbar")
-            #expect(frame.sleepMarks.contains { $0.count == 11 || $0.count <= 2 }, "Ein Z ist in der Auflösungsphase")
+        let frames = (0..<9).map { HawaraSprite.frame(.sleeping, t: $0) }
+        for frame in frames { try #require(frame.sleepMarks.count == 3) }
+        for (index, offset) in [0, 3, 6].enumerated() {
+            let path = (0..<9).map { frames[($0 + 9 - offset) % 9].sleepMarks[index] }
+            let sizes = [0, 3, 4, 5, 5, 4, 3, 0, 0]
+            #expect(path.map { Set($0.map(\.x)).count } == sizes)
+            #expect(path.map { Set($0.map(\.y)).count } == sizes)
+            // Doppelte Mittelpunktkoordinaten vermeiden Rundung bei gerader Zeichengröße.
+            let centers = try path[1...6].map { pixels in
+                let xs = pixels.map(\.x), ys = pixels.map(\.y)
+                return (try #require(xs.min()) + #require(xs.max()), try #require(ys.min()) + #require(ys.max()))
+            }
+            for (a, b) in zip(centers, centers.dropFirst()) {
+                #expect(a.0 <= b.0 && a.1 > b.1)
+            }
+            #expect(try #require(centers.first).0 < #require(centers.last).0)
         }
-        let letter = frames.map { $0.sleepMarks.first ?? [] }
-        #expect(letter.map(\.count) == [5, 5, 5, 10, 10, 10, 13, 13, 11, 2, 0])
-        // Der Mittelpunkt wandert nach rechts oben, auch wenn sich die Größe ändert.
-        let centers = try letter.dropLast().map { pixels in
-            let xs = pixels.map(\.x), ys = pixels.map(\.y)
-            return (try #require(xs.min()) + #require(xs.max()), try #require(ys.min()) + #require(ys.max()))
-        }
-        for (a, b) in zip(centers, centers.dropFirst()) {
-            #expect(a.0 < b.0 && a.1 >= b.1)
-        }
-        #expect(try #require(centers.first).1 > #require(centers.last).1)
     }
 
-    @Test("Elf Bilder in einer Schleife von 3,3 Sekunden")
+    @Test("Die Z halten auch diagonal einen Rasterpunkt Abstand", arguments: 0..<9)
+    func sleepMarksKeepTheirDistance(t: Int) throws {
+        let visible = HawaraSprite.frame(.sleeping, t: t).sleepMarks.filter { $0.isEmpty == false }
+        try #require(visible.count == 2)
+        for a in visible[0] {
+            for b in visible[1] {
+                #expect(max(abs(a.x - b.x), abs(a.y - b.y)) >= 2, "Bild \(t): \(a) und \(b)")
+            }
+        }
+    }
+
+    @Test("Neun Bilder in einer Schleife von 3,6 Sekunden")
     func sleepingLoop() {
-        let ticks = 22
+        let ticks = 9
         let frames = (0..<ticks).map { HawaraSprite.frame(.sleeping, t: $0) }
-        #expect(Set(frames).count == 11)
-        #expect(Double(ticks) * HawaraSprite.tick == 3.3)
+        let images = frames.map { Set($0.sleepMarks.joined()) }
+        #expect(Set(images).count == ticks)
+        #expect(HawaraSprite.sleepTick == 0.4)
         #expect(HawaraSprite.frame(.sleeping, t: -2) == frames[0])
         for t in 0..<ticks {
             #expect(HawaraSprite.frame(.sleeping, t: t + ticks) == frames[t])
-            #expect(HawaraSprite.nextChange(.sleeping, after: t) == (t / 2 + 1) * 2)
+            #expect(HawaraSprite.nextChange(.sleeping, after: t) == t + 1)
         }
     }
 

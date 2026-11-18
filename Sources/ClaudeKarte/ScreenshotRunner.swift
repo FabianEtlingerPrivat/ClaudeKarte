@@ -171,8 +171,8 @@ struct ScreenshotRunner {
     private func hawaraShots(number: Int) async -> [String] {
         var report: [String] = []
         guard let button = controller.statusButton else { return ["Hawara: FEHLER, kein Menüleisten-Knopf"] }
-        // Im Schlaf zeigt Takt 16 drei unterschiedlich große Z mit gut sichtbaren Abständen.
-        let states: [(HawaraSprite.State, Int)] = [(.idle, 0), (.working, 0), (.waiting, 0), (.done, 1), (.error, 0), (.sleeping, 16)]
+        // Im zweiten Schlafbild sind das kleine Z unten links und das große rechts oben zu sehen.
+        let states: [(HawaraSprite.State, Int)] = [(.idle, 0), (.working, 0), (.waiting, 0), (.done, 1), (.error, 0), (.sleeping, 1)]
         let bars: [(String, NSAppearance.Name, NSColor)] = [
             ("hell", .aqua, NSColor(srgbRed: 0xE9 / 255, green: 0xE8 / 255, blue: 0xE6 / 255, alpha: 1)),
             ("dunkel", .darkAqua, NSColor(srgbRed: 0x2C / 255, green: 0x2B / 255, blue: 0x2A / 255, alpha: 1)),
@@ -244,7 +244,7 @@ struct ScreenshotRunner {
 
     private func spriteWidth(_ state: HawaraSprite.State) -> Int {
         let frame = HawaraSprite.frame(state, t: 0)
-        return frame.columns * HawaraImage.devicePixels(for: frame) + 2 * HawaraImage.inset
+        return frame.columns * HawaraImage.devicePixels + 2 * HawaraImage.inset
     }
 
     /// Verschiedene Alphawerte im Bereich der Figur (ohne die Zahl): {0, 255} heißt keine Kantenglättung.
@@ -264,7 +264,7 @@ struct ScreenshotRunner {
     private func cardContrast(bars: [(String, NSColor)]) -> [String] {
         let frame = HawaraSprite.frame(.waiting, t: 2)
         guard let rep = HawaraImage.image(frame, badge: nil).representations.first as? NSBitmapImageRep, let card = frame.card else { return [] }
-        let d = HawaraImage.devicePixels(for: frame), inset = HawaraImage.inset
+        let d = HawaraImage.devicePixels, inset = HawaraImage.inset
         // Rechte Kante der Karte, mittlere Zeile (Bitmap-Zeilen von oben gezählt).
         let row = inset + (card.y + 1 + card.height / 2) * d
         let right = inset + (card.x + card.width) * d
@@ -336,8 +336,8 @@ struct ScreenshotRunner {
             // Alle verschiedenen Bilder eines Durchlaufs (24 Takte), vergrößert.
             var frames: [HawaraSprite.Frame] = []
             for t in 0..<24 where !frames.contains(HawaraSprite.frame(state, t: t)) { frames.append(HawaraSprite.frame(state, t: t)) }
-            // Die elf Schlafbilder passen mit kleineren Kacheln in dieselbe Zeile.
-            let zoom: CGFloat = state == .sleeping ? 2.5 : 4
+            // Die neun breiten Schlafbilder passen mit etwas kleineren Kacheln in dieselbe Zeile.
+            let zoom: CGFloat = state == .sleeping ? 3.5 : 4
             let padding: CGFloat = state == .sleeping ? 4 : 6
             for frame in frames {
                 let fw = CGFloat(frame.columns) * zoom, fh = CGFloat(frame.rows.count) * zoom
@@ -348,7 +348,7 @@ struct ScreenshotRunner {
                 NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).fill()
                 let image = HawaraImage.image(frame, badge: nil)
                 image.isTemplate = false
-                let inset = CGFloat(HawaraImage.inset) * zoom / CGFloat(HawaraImage.devicePixels(for: frame))
+                let inset = CGFloat(HawaraImage.inset) * zoom / CGFloat(HawaraImage.devicePixels)
                 let drawRect = target.insetBy(dx: -inset, dy: -inset)
                 if !frame.isTemplate {
                     image.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)

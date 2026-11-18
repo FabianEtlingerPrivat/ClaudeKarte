@@ -5,7 +5,7 @@ import Foundation
 /// Raster und Bilder 1:1 aus `design/hawara/Hawara.dc.html` (`renderVals`): Körper meist Spalten 2–13 × Zeilen 0–7,
 /// Arme in den Spalten 0–1 und 14–15 (je 2 Zeilen hoch), Beine in den Spalten 3, 5, 10 und 12 ab Zeile 8,
 /// Augen als Löcher in Spalte 4 und gespiegelt in Spalte 11. Das Grundraster umfasst die Zeilen −1…9.
-/// Bei „Frage“ liegt rechts die Karte (Spalten 16–20), im Schlaf steigen Z über dem Kopf auf.
+/// Bei „Frage“ liegt rechts die Karte (Spalten 16–20), im Schlaf steigen Z rechts neben der Figur auf.
 ///
 /// Rein und ohne AppKit: Die App macht aus einem `Frame` ein Bild, das Icon-Skript ebenso.
 /// Diese Datei hängt von nichts anderem in KarteCore ab (`scripts/app-icons.sh` übersetzt sie allein mit).
@@ -54,9 +54,9 @@ public enum HawaraSprite {
     /// Ein Bild der Figur. Koordinaten in Rasterpixeln, y nach unten.
     public struct Frame: Hashable, Sendable {
         public var state: State
-        /// 16 Spalten, bei „Frage“ 21 und im Schlaf 25.
+        /// 16 Spalten, bei „Frage“ 21 und im Schlaf 22.
         public var columns: Int
-        public var rows: ClosedRange<Int> { state == .sleeping ? -11...9 : HawaraSprite.rows }
+        public var rows: ClosedRange<Int> { HawaraSprite.rows }
         /// Pixel der Figur (Schwarz/Weiß bzw. Orange bei „Frage“).
         public var figure: Set<Pixel>
         public var eyes: Eyes
@@ -77,33 +77,40 @@ public enum HawaraSprite {
     /// Sichtbare Zeilen.
     public static let rows = -1...9
     public static let rowCount = 11
-    /// Ein Takt der Animation.
+    /// Ein Takt außerhalb des Schlafs.
     public static let tick: TimeInterval = 0.15
+    /// Ein Bild der Schlafanimation.
+    public static let sleepTick: TimeInterval = 0.4
     /// So lange hüpft die Figur nach einem Stop.
     public static let doneDuration: TimeInterval = 3
     /// Akzentfarbe (#D97757).
     public static let accent: (r: UInt8, g: UInt8, b: UInt8) = (0xD9, 0x77, 0x57)
 
-    /// Ein Z wandert nach rechts oben, wächst von 3 auf 5 Pixel und löst sich über drei Bilder auf.
-    private static let sleepPath: [[Pixel]] = {
+    /// Drei Z steigen auf leicht versetzten Bahnen auf, wachsen, schrumpfen und verschwinden.
+    private static let sleepPaths: [[[Pixel]]] = {
         let small = [".##", ".#.", "##."]
         let medium = ["####", "..#.", ".#..", "####"]
         let large = ["#####", "...#.", "..#..", ".#...", "#####"]
-        let fading = [".####", "...#.", "..#..", ".#...", "####."]
-        let steps = [(6, -4, small), (7, -4, small), (9, -5, small),
-                     (10, -6, medium), (12, -7, medium), (14, -8, medium),
-                     (16, -9, large), (18, -10, large), (20, -11, fading),
-                     (23, -11, ["##"]), (0, 0, [])]
-        return steps.map { x, y, glyph in
-            glyph.enumerated().flatMap { row, line in
-                line.enumerated().compactMap { column, cell in
-                    cell == "#" ? Pixel(x + column, y + row) : nil
+        let glyphs = [small, medium, large, large, medium, small]
+        // Die sichtbaren Buchstaben liegen in jedem Bild mindestens eine freie Zeile auseinander.
+        let origins = [
+            [(14, 7), (17, 5), (17, 3), (17, 1), (18, 0), (19, -1)],
+            [(15, 7), (17, 6), (17, 4), (17, 1), (18, -1), (19, -1)],
+            [(16, 7), (17, 5), (17, 4), (17, 1), (18, 0), (19, 0)],
+        ]
+        return origins.map { path in
+            let visible = zip(path, glyphs).map { origin, glyph in
+                glyph.enumerated().flatMap { row, line in
+                    line.enumerated().compactMap { column, cell in
+                        cell == "#" ? Pixel(origin.0 + column, origin.1 + row) : nil
+                    }
                 }
             }
+            return [[]] + visible + [[], []]
         }
     }()
 
-    /// Bild `t` (ein Takt = 150 ms) im Zustand `state`, genau wie `renderVals` der Vorlage.
+    /// Bild zum Takt `t` im Zustand `state`, genau wie `renderVals` der Vorlage.
     public static func frame(_ state: State, t: Int) -> Frame {
         var dy = 0, eyes = Eyes.open, armL = 4, armR = 4, legs = [2, 2, 2, 2]
         var cardY: Int?
@@ -114,9 +121,9 @@ public enum HawaraSprite {
             if blink { eyes = .blink }
         case .sleeping:
             eyes = .closed
-            // Jedes Bild steht für zwei Takte. Die vier Versätze halten alle drei Größen sichtbar.
-            let step = (max(0, t) / 2) % sleepPath.count
-            sleepMarks = [0, 2, 5, 8].map { sleepPath[(step + $0) % sleepPath.count] }
+            sleepMarks = sleepPaths.enumerated().map { index, path in
+                path[(max(0, t) % path.count + index * 3) % path.count]
+            }
         case .working:
             let f = (t / 2) % 2
             armL = f == 1 ? 3 : 5
@@ -158,7 +165,7 @@ public enum HawaraSprite {
             g.remove(Pixel(p.x, p.y + dy))
             g.remove(Pixel(15 - p.x, p.y + dy))
         }
-        let columns = state == .sleeping ? 25 : (state == .waiting ? 21 : 16)
+        let columns = state == .sleeping ? 22 : (state == .waiting ? 21 : 16)
         // Wie die Vorlage: nur was im Raster liegt, wird gezeichnet.
         g = g.filter { rows.contains($0.y) && (0..<columns).contains($0.x) }
         var card: Rect?
@@ -174,7 +181,7 @@ public enum HawaraSprite {
     /// Damit läuft der Timer der Menüleiste nur, wenn sich wirklich etwas bewegt.
     public static func nextChange(_ state: State, after t: Int) -> Int? {
         let now = frame(state, t: t)
-        // Alle Abläufe wiederholen sich spätestens nach 24 Takten (Blinzeln).
+        // Das Suchfenster umfasst auch den längsten Durchlauf (24 Takte beim Blinzeln).
         for n in (t + 1)...(t + 24) where frame(state, t: n) != now { return n }
         return nil
     }

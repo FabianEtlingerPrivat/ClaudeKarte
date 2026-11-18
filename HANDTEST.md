@@ -153,7 +153,8 @@ Automatisch geprüft sind Bilder, Zustandswahl, Signatur und CPU (siehe [ABNAHME
 ### Hawara schläft
 
 - [ ] `build/ClaudeKarte.app` auf dem üblichen Hook-Port starten. Ohne Claude-Code-Sitzung fünf Minuten warten. Im Menükopf steht „schläft“. Die Figur steht gerade und still. Beide Arme, alle vier Beine und die waagerecht geschlossenen Augen sind erkennbar.
-- [ ] Die orangefarbenen Z in drei Größen steigen nach rechts oben, lösen sich einzeln auf und beginnen unten neu. In etwa 3,3 s wiederholt sich die Schleife. Die Figur und die Z passen vollständig in die Menüleiste.
+- [ ] Im Schlaf ist die Figur genauso groß wie in „Ruhe“. Das Symbol ist breiter und behält dieselbe Höhe. Die Figur und die Z passen vollständig in die Menüleiste.
+- [ ] Rechts neben dem Kopf sind je zwei orangefarbene Z mit sichtbarem Abstand zu sehen. Jedes steigt nach rechts oben, wächst von 3×3 über 4×4 auf 5×5, schrumpft wieder und verschwindet kurz. Die kleinste Form bleibt als Z erkennbar. Nach etwa 3,6 s beginnt die Schleife von vorn.
 - [ ] Aus dem Schlaf eine Claude-Code-Sitzung öffnen und einen Prompt abschicken. Der Hawara wacht beim ersten Hook auf und zeigt beim Prompt „arbeitet“.
 - [ ] Eine Antwort fertig werden lassen und die Sitzung offen lassen. Nach fünf Minuten ab dem letzten Hook schläft der Hawara wieder. Falls Claude Code danach `idle_prompt` sendet, laufen die fünf Minuten ab dieser Meldung.
 - [ ] Eine Frage oder Freigabe länger als fünf Minuten offen lassen. Nach zwei Minuten leuchtet der Kartenrand kurz orange und der Hawara winkt schneller. Er bleibt orange, bis die Karte erledigt ist.

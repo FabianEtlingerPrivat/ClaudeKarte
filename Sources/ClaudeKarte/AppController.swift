@@ -606,7 +606,7 @@ final class AppController: NSObject {
         // Erinnerung (v3): Wartet eine Karte seit 2 min, winkt der Hawara doppelt so schnell (nicht bei „Nicht stören").
         let waitingSince = presentation.quiet ? nil : store.queue.first?.createdAt
         let overdue = waitingSince.map { Reminder.isOverdue(since: $0, now: now) } ?? false
-        let tick = Reminder.hawaraTick(overdue: overdue)
+        let tick = state == .sleeping ? HawaraSprite.sleepTick : Reminder.hawaraTick(overdue: overdue)
         // Kleiner Zuschlag, damit ein pünktlich feuernder Timer nicht knapp vor dem neuen Takt landet.
         let t = hawaraOverride?.t ?? (still ? 0 : Int((now.timeIntervalSince(hawaraStart) + 0.005) / tick))
         let frame = HawaraSprite.frame(state, t: t)

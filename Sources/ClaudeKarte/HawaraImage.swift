@@ -3,10 +3,11 @@ import KarteCore
 
 /// Macht aus einem Bild des Hawara (`HawaraSprite.Frame`) das Menüleisten-Symbol.
 ///
-/// Scharfe Bitmap in doppelter Auflösung, mit 3 × 3 Gerätepixeln pro Rasterpixel (im Schlaf 2 × 2).
+/// Scharfe Bitmap in doppelter Auflösung, mit 3 × 3 Gerätepixeln pro Rasterpixel.
 /// Bei „Frage“ und im Schlaf bleiben die orangefarbenen Teile beim Zeichnen in der Menüleiste erhalten.
 enum HawaraImage {
     static let scale: CGFloat = 2
+    static let devicePixels = 3
     /// Rand rundum für den Kartenrand und den Schatten der Z.
     static let inset = 1
     /// Abstand zwischen Figur und Zahl (wie in der Vorlage: 4 px).
@@ -17,17 +18,13 @@ enum HawaraImage {
     /// Rand der weißen Karte (Vorlage: rgba(0,0,0,0.3), 1 px = 1 pt).
     static let cardBorder = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.3)
 
-    static func devicePixels(for frame: HawaraSprite.Frame) -> Int {
-        frame.state == .sleeping ? 2 : 3
-    }
-
     static func badgeText(_ badge: String) -> NSAttributedString {
         NSAttributedString(string: badge, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold), .foregroundColor: accent])
     }
 
     static func image(_ frame: HawaraSprite.Frame, badge: String?, dark: Bool = false) -> NSImage {
-        let d = devicePixels(for: frame)
+        let d = devicePixels
         let spriteWidth = frame.columns * d + 2 * inset
         let rows = frame.rows
         let height = rows.count * d + 2 * inset
