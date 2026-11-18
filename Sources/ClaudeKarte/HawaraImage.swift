@@ -4,7 +4,7 @@ import KarteCore
 /// Macht aus einem Bild des Hawara (`HawaraSprite.Frame`) das Menüleisten-Symbol.
 ///
 /// 1,5 pt je Rasterpixel, gezeichnet als Bitmap in doppelter Auflösung (@2x: 3 × 3 Gerätepixel je Rasterpixel),
-/// ohne Kantenglättung. Ruhe, Arbeitet, Fertig und Fehler sind Schablonen (macOS färbt sie hell oder dunkel),
+/// ohne Kantenglättung. Ruhe, Schlaf, Arbeitet, Fertig und Fehler sind Schablonen (macOS färbt sie hell oder dunkel),
 /// „Frage“ ist farbig: orange Figur, weiße Karte mit dünnem dunklen Rand und orangem „!“, daneben die Zahl offener Karten.
 enum HawaraImage {
     static let pointsPerPixel: CGFloat = 1.5
@@ -82,6 +82,7 @@ enum HawaraImage {
     static func description(_ state: HawaraSprite.State) -> String {
         switch state {
         case .idle: "bereit"
+        case .sleeping: "schläft"
         case .working: "arbeitet"
         case .waiting: "wartet auf dich"
         case .done: "fertig"

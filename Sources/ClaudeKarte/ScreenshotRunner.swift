@@ -171,7 +171,7 @@ struct ScreenshotRunner {
     private func hawaraShots(number: Int) async -> [String] {
         var report: [String] = []
         guard let button = controller.statusButton else { return ["Hawara: FEHLER, kein Menüleisten-Knopf"] }
-        let states: [(HawaraSprite.State, Int)] = [(.idle, 0), (.working, 0), (.waiting, 0), (.done, 1), (.error, 0)]
+        let states: [(HawaraSprite.State, Int)] = [(.idle, 0), (.working, 0), (.waiting, 0), (.done, 1), (.error, 0), (.sleeping, 12)]
         let bars: [(String, NSAppearance.Name, NSColor)] = [
             ("hell", .aqua, NSColor(srgbRed: 0xE9 / 255, green: 0xE8 / 255, blue: 0xE6 / 255, alpha: 1)),
             ("dunkel", .darkAqua, NSColor(srgbRed: 0x2C / 255, green: 0x2B / 255, blue: 0x2A / 255, alpha: 1)),
@@ -238,7 +238,7 @@ struct ScreenshotRunner {
 
     /// Namen wie in `design/hawara/Main.dc.html`.
     static let hawaraNames: [HawaraSprite.State: NSString] = [
-        .idle: "Ruhe", .working: "Arbeitet", .waiting: "Frage / Freigabe", .done: "Fertig", .error: "Fehler",
+        .idle: "Ruhe", .working: "Arbeitet", .waiting: "Frage / Freigabe", .done: "Fertig", .error: "Fehler", .sleeping: "Schläft",
     ]
 
     private func spriteWidth(_ state: HawaraSprite.State) -> Int {

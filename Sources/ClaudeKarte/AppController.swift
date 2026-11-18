@@ -488,6 +488,7 @@ final class AppController: NSObject {
         withObservationTracking {
             _ = currentDisplay
             _ = store.sessions
+            _ = store.lastHookActivityAt
             _ = presentation.showOverview
             _ = presentation.notice
         } onChange: { [weak self] in
@@ -582,17 +583,17 @@ final class AppController: NSObject {
         rebuildMenu()
     }
 
-    /// Der Hawara in der Menüleiste. Vorrang: Frage > Fehler > Arbeitet > Fertig > Ruhe.
-    /// Der Timer läuft nur bis zum nächsten Bildwechsel (bzw. bis „Fertig" endet), in Ruhe also nur zum Blinzeln.
+    /// Der Timer wartet auf den nächsten Bildwechsel, das Ende von „Fertig“ oder das Einschlafen.
     private func updateStatusIcon() {
         hawaraTimer?.invalidate()
         hawaraTimer = nil
-        let model = MenuModel.make(store: store)
         let now = Date()
-        let state = hawaraOverride?.state ?? HawaraSprite.state(store: store, serverError: serverError != nil, now: now)
+        let model = MenuModel.make(store: store, now: now, serverError: serverError != nil)
+        let state = hawaraOverride?.state ?? model.hawaraState
         if state != hawaraState {
             hawaraState = state
             hawaraStart = now
+            statusItem?.menu?.items.first?.title = model.headerTitle
         }
         let still = options.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // Erinnerung (v3): Wartet eine Karte seit 2 min, winkt der Hawara doppelt so schnell (nicht bei „Nicht stören").
@@ -630,6 +631,11 @@ final class AppController: NSObject {
             let end = stop.addingTimeInterval(HawaraSprite.doneDuration)
             fire = min(fire ?? end, end)
         }
+        // Auch bei „Bewegung reduzieren“ wechselt der Zustand, sobald die Ruhefrist abläuft.
+        let sleepAt = MenuModel.sleepDeadline(after: store.lastHookActivityAt)
+        if now < sleepAt {
+            fire = min(fire ?? sleepAt, sleepAt)
+        }
         guard let fire else { return }
         let timer = Timer(fire: fire, interval: 0, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateStatusIcon() }
@@ -660,13 +666,13 @@ final class AppController: NSObject {
             item.indentationLevel = indent
             menu.addItem(item)
         }
-        info("\(KarteInfo.name) \(KarteInfo.version)")
+        let model = MenuModel.make(store: store, serverError: serverError != nil)
+        info(model.headerTitle)
         info(serverError ?? (server.map { "Server: 127.0.0.1:\($0.boundPort)" + (options.testAPI ? " (Test-API an)" : "") } ?? "Server startet …"))
         info(hotKeyProblem ?? "Tastatur: \(hotKeySpec?.display ?? "⌃⌥␣") holt den Fokus · ↑↓ ↵ esc ← →")
         menu.addItem(.separator())
         addUsageLines(to: menu)
 
-        let model = MenuModel.make(store: store)
         if presentation.quiet, !presentation.revealed, model.pendingCount > 0 {
             let reveal = NSMenuItem(title: "\(model.pendingCount) zurückgehalten (Nicht stören) – zeigen", action: #selector(revealAction),
                                     keyEquivalent: "")

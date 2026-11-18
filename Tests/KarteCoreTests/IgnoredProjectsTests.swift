@@ -54,6 +54,28 @@ final class IgnoredProjectsTests {
         #expect(store.sessions.isEmpty)
     }
 
+    @Test("OpenBot weckt den Hawara nicht, ein Hook aus einem sichtbaren Projekt schon")
+    func onlyVisibleProjectWakesHawara() async {
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let store = KarteStore(now: { clock })
+        let router = HookRouter(store: store, ignored: .init(prefixes: ["/Users/f/OpenBot"]))
+        clock.addTimeInterval(MenuModel.sleepDelay)
+        defer { store.shutdown() }
+
+        let ignored = CapturedSink()
+        let permission = Data(Self.permission(cwd: "/Users/f/OpenBot/Agents/a").utf8)
+        router.handle(HTTPRequest(method: "POST", path: "/hook/permission", body: permission), sink: ignored.sink)
+        #expect(ignored.responses.first?.status == 200)
+        #expect(MenuModel.make(store: store, now: clock).hawaraState == .sleeping)
+
+        let visible = CapturedSink()
+        let prompt = Data(#"{"session_id":"s","hook_event_name":"UserPromptSubmit","cwd":"/Users/f/Projekte/demo","prompt":"hallo"}"#.utf8)
+        router.handle(HTTPRequest(method: "POST", path: "/hook/status", body: prompt), sink: visible.sink)
+        #expect(visible.responses.first?.status == 200)
+        let wakeAt = clock
+        #expect(await waitFor { MenuModel.make(store: store, now: wakeAt).hawaraState == .working })
+    }
+
     @Test func otherProjectsStillGetCards() async throws {
         let (store, server, port) = try start(ignored: .init(prefixes: ["/Users/f/OpenBot"]))
         defer { server.stop() }

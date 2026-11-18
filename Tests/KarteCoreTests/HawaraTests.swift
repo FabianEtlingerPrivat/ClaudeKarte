@@ -50,6 +50,28 @@ struct HawaraFrameTests {
         #expect(holes(.open) == [P(4, 2), P(4, 3), P(11, 2), P(11, 3)], "Augen in Spalte 4 und 11")
     }
 
+    @Test("Im Schlaf schwebt nur das Z")
+    func sleepingSprite() {
+        let low = HawaraSprite.frame(.sleeping, t: 0)
+        let high = HawaraSprite.frame(.sleeping, t: 12)
+        let z: Set<P> = [P(13, 0), P(14, 0), P(15, 0), P(14, 1), P(13, 2), P(14, 2), P(15, 2)]
+        let raisedZ = Set(z.map { P($0.x, $0.y - 1) })
+        let body = low.figure.subtracting(z)
+        #expect(low.figure.isSuperset(of: z))
+        #expect(high.figure.isSuperset(of: raisedZ))
+        #expect(high.figure.subtracting(raisedZ) == body)
+        #expect(body.map(\.y).min() == 2)
+        #expect(body.isDisjoint(with: holes(.closed, dy: 1)))
+        #expect(body.isSuperset(of: [P(4, 3), P(11, 3), P(4, 5), P(11, 5), P(3, 9), P(12, 9)]))
+        for frame in [low, high] {
+            #expect(frame.eyes == .closed && frame.dy == 0)
+            #expect(frame.card == nil && frame.mark.isEmpty && frame.isAccent == false)
+        }
+        #expect(HawaraSprite.nextChange(.sleeping, after: 0) == 12)
+        #expect(HawaraSprite.nextChange(.sleeping, after: 12) == 24)
+        #expect(HawaraSprite.frame(.sleeping, t: 24) == low)
+    }
+
     @Test func workingAlternatesArmsAndLegsEveryTwoTicks() {
         let a = HawaraSprite.frame(.working, t: 0), a2 = HawaraSprite.frame(.working, t: 1)
         let b = HawaraSprite.frame(.working, t: 2), b2 = HawaraSprite.frame(.working, t: 3)
@@ -216,5 +238,50 @@ struct HawaraStateTests {
         #expect(HawaraSprite.state(store: store, serverError: false, now: Date()) == .working)
         store.receiveStatus(hook(.notification, session: "b", message: "Claude is waiting for your input"))
         #expect(HawaraSprite.state(store: store, serverError: false, now: Date()) == .waiting)
+    }
+
+    @Test("Schlaf nach fünf Minuten ohne Sitzung, mit bereiter oder fertiger Sitzung",
+          arguments: [nil, HookEvent.sessionStart, .stop])
+    func sleepsAfterFiveMinutes(event: HookEvent?) {
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let store = KarteStore(now: { clock })
+        if let event { store.receiveStatus(hook(event)) }
+        clock.addTimeInterval(299)
+        #expect(HawaraSprite.state(store: store, serverError: false, now: clock) == .idle)
+        clock.addTimeInterval(1)
+        #expect(HawaraSprite.state(store: store, serverError: false, now: clock) == .sleeping)
+    }
+
+    @Test("Auch ein Hook ohne verbleibende Sitzung weckt und startet die Ruhefrist neu")
+    func hookWakesHawaraAndResetsDeadline() {
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let store = KarteStore(now: { clock })
+        clock.addTimeInterval(MenuModel.sleepDelay)
+        #expect(HawaraSprite.state(store: store, serverError: false, now: clock) == .sleeping)
+        store.receiveStatus(hook(.sessionEnd))
+        #expect(store.sessions.isEmpty)
+        #expect(HawaraSprite.state(store: store, serverError: false, now: clock) == .idle)
+
+        clock.addTimeInterval(MenuModel.sleepDelay)
+        #expect(HawaraSprite.state(store: store, serverError: false, now: clock) == .sleeping)
+        store.receiveStatus(hook(.userPromptSubmit))
+        #expect(HawaraSprite.state(store: store, serverError: false, now: clock) == .working)
+    }
+
+    @Test("Fehler, Arbeit, Freigabe und Erinnerung haben auch nach fünf Minuten Vorrang")
+    func sleepDoesNotHideHigherPriorityStates() {
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let store = KarteStore(now: { clock })
+        store.receiveStatus(hook(.userPromptSubmit, session: "arbeit"))
+        clock.addTimeInterval(MenuModel.sleepDelay)
+        #expect(HawaraSprite.state(store: store, serverError: false, now: clock) == .working)
+        #expect(HawaraSprite.state(store: store, serverError: true, now: clock) == .error)
+
+        store.receivePermission(hook(.permissionRequest, session: "frage", tool: "Bash", input: bashLS), sink: CapturedSink().sink)
+        defer { store.shutdown() }
+        let since = clock
+        clock.addTimeInterval(MenuModel.sleepDelay)
+        #expect(Reminder.isOverdue(since: since, now: clock))
+        #expect(HawaraSprite.state(store: store, serverError: true, now: clock) == .waiting)
     }
 }
