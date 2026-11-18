@@ -9,6 +9,7 @@ Skript aus den Vorlagen in `vorlagen/`:
     ~/.claude/agents/pruefer.md
     ~/.claude/skills/sous-chef/SKILL.md   (model = Chefkoch)
     ~/.claude/skills/brigade/SKILL.md
+    ~/.claude/sous-chef/codex.json       (Modell und Aufwand für Codex)
 
 und setzt in `~/.claude/settings.json` NUR `model` (Sous Chef), `advisorModel`
 (Berater) und `modelSettings.<Modell-ID>.effortLevel` (Aufwand des Sous Chef).
@@ -39,6 +40,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import sys
@@ -47,10 +49,10 @@ import time
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 
-ROLLEN = ["berater", "chefkoch", "sous", "koch", "commis", "pruefer"]
+ROLLEN = ["berater", "chefkoch", "sous", "koch", "commis", "pruefer", "codex"]
 ROLLEN_NAMEN = {
     "berater": "Berater", "chefkoch": "Chefkoch", "sous": "Sous Chef",
-    "koch": "Koch", "commis": "Commis", "pruefer": "Prüfer",
+    "koch": "Koch", "commis": "Commis", "pruefer": "Prüfer", "codex": "Codex",
 }
 ROLLEN_AUFGABE = {
     "berater": "advisorModel, wird bei Problemen gefragt",
@@ -59,10 +61,14 @@ ROLLEN_AUFGABE = {
     "koch": "Agent koch, schreibt viel",
     "commis": "Agent commis, liest viel (auch /brigade)",
     "pruefer": "Agent pruefer, prüft die Abnahme",
+    "codex": "übernimmt abgegebene Bons",
 }
 AUFWAENDE = ["low", "medium", "high", "xhigh", "max"]
 # settings.json nimmt „max“ nicht an (nur /effort, --effort oder die Umgebungsvariable).
 AUFWAENDE_SOUS = ["low", "medium", "high", "xhigh"]
+AUFWAENDE_CODEX = ["low", "medium", "high", "ultra"]
+CODEX_STANDARD = {"modell": "gpt-6.2-sol", "aufwand": "high"}
+CODEX_MODELL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]*")
 # Kurzname → volle ID, nur für den Schlüssel in modelSettings (model selbst bleibt der Kurzname, den Claude Code
 # auflöst). Zeigt ein Kurzname in Claude Code einmal auf eine neue Version, hier nachziehen (Stand 2.1.322).
 ALIASE = {
@@ -329,6 +335,8 @@ def modell_id(modell):
 def modell_ok(modell, rolle):
     if not isinstance(modell, str):
         return False
+    if rolle == "codex":
+        return bool(CODEX_MODELL_ID.fullmatch(modell))
     if rolle == "berater" and modell == BERATER_AUS:
         return True
     return modell in ALIASE or bool(VOLLE_ID.match(modell))
@@ -360,9 +368,11 @@ def besetzung_pruefen(rollen, wo):
         if not isinstance(eintrag, dict) or sorted(eintrag) != ["aufwand", "modell"]:
             raise Fehler("%s, %s: braucht genau „modell“ und „aufwand“." % (wo, rolle))
         if not modell_ok(eintrag["modell"], rolle):
+            if rolle == "codex":
+                raise Fehler("%s, Codex: ungültige Modell-ID %r." % (wo, eintrag["modell"]))
             raise Fehler("%s, %s: unbekanntes Modell %r (fable, opus, sonnet, haiku oder volle ID wie claude-opus-5-5%s)."
                          % (wo, rolle, eintrag["modell"], ", beim Berater auch off" if rolle == "berater" else ""))
-        erlaubt = AUFWAENDE_SOUS if rolle == "sous" else AUFWAENDE
+        erlaubt = {"sous": AUFWAENDE_SOUS, "codex": AUFWAENDE_CODEX}.get(rolle, AUFWAENDE)
         if eintrag["aufwand"] not in erlaubt:
             raise Fehler("%s, %s: Aufwand %r geht nicht (%s)." % (wo, rolle, eintrag["aufwand"], ", ".join(erlaubt)))
 
@@ -429,6 +439,14 @@ def brigade_laden(pfad, vorlage):
         b = streng_lesen(roh)
     except ValueError as e:
         raise Fehler("%s ist kein eindeutig lesbares JSON (%s). Nichts geändert." % (pfad if not neu else vorlage, e))
+    # Version 1 hatte ursprünglich sechs Rollen. Nur eine fehlende Codex-Rolle wird ergänzt.
+    if isinstance(b, dict):
+        presets = b.get("presets")
+        eintraege = [b] + (presets if isinstance(presets, list) else [])
+        for eintrag in eintraege:
+            rollen = eintrag.get("rollen") if isinstance(eintrag, dict) else None
+            if isinstance(rollen, dict):
+                rollen.setdefault("codex", CODEX_STANDARD.copy())
     brigade_pruefen(b)
     return b, (None if neu else roh)
 
@@ -461,6 +479,8 @@ def dateien_planen(b, claude_dir, vorlagen, brigade_pfad):
     werte_alle = {
         "MARKER": MARKER,
         "ANRICHTEN": sicherer_pfad(os.path.abspath(__file__)),
+        "CODEX_ABGEBEN": shlex.quote(os.path.join(HIER, "codex_abgeben.py")),
+        "CLAUDE_DIR": shlex.quote(claude_dir),
         "BRIGADE": sicherer_pfad(brigade_pfad),
         "PLAENE": sicherer_pfad(os.path.join(os.path.dirname(brigade_pfad), "plaene")),
     }
@@ -658,15 +678,23 @@ def ausfuehren(argv=None, stdin=sys.stdin, stdout=sys.stdout):
             neu["presets"].remove(p)
             erzeugen = False
         brigade_pruefen(neu)
-        # Beim allerersten Lauf immer alles anrichten, sonst gäbe es brigade.json ohne Agents, Skills und Einstellungen.
-        if brigade_roh is None:
-            erzeugen = True
+        # Beim ersten Lauf auch Agents, Skills und Einstellungen anlegen. Ein Codex-Wechsel betrifft nur die Besetzung.
+        nur_codex = befehl == "rolle" and args.rolle == "codex"
+        erzeugen = not nur_codex and (erzeugen or brigade_roh is None)
 
         # Was sich ändern würde.
         aenderungen = []  # (Pfad, alter Inhalt oder None, neuer Inhalt, Anzeige)
         neuer_brigade_text = brigade_text(neu)
         if brigade_roh != neuer_brigade_text:
             aenderungen.append((brigade_pfad, brigade_roh, neuer_brigade_text, True))
+        codex_pfad = os.path.join(claude_dir, "sous-chef", "codex.json")
+        if erzeugen or nur_codex:
+            if os.path.islink(codex_pfad):
+                raise Fehler("%s ist ein symbolischer Link. Nichts geändert." % codex_pfad)
+            codex_alt = roh_lesen(codex_pfad)
+            codex_neu = json.dumps(neu["rollen"]["codex"], ensure_ascii=False, indent=2) + "\n"
+            if codex_alt != codex_neu:
+                aenderungen.append((codex_pfad, codex_alt, codex_neu, True))
         settings_pfad = os.path.join(claude_dir, "settings.json")
         settings_roh = None
         if erzeugen:
@@ -713,7 +741,7 @@ def ausfuehren(argv=None, stdin=sys.stdin, stdout=sys.stdout):
             if pfad == settings_pfad and roh_lesen(pfad) != alt:
                 sag("Abbruch: settings.json wurde gerade geändert. Sie bleibt, wie sie ist; der Rest ist geschrieben.")
                 return 2
-            atomar_schreiben(pfad, inhalt, 0o600 if pfad in (settings_pfad, brigade_pfad) else 0o644)
+            atomar_schreiben(pfad, inhalt, 0o600 if pfad in (settings_pfad, brigade_pfad, codex_pfad) else 0o644)
         sag("Geschrieben: %d Datei(en)." % len(aenderungen))
         if erzeugen:
             sag("Agents, Skills und Berater an/aus gelten sofort. Ein anderes Berater-Modell gilt nach /clear, "

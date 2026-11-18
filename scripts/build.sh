@@ -49,7 +49,7 @@ cp "$ROOT"/Resources/AppIcon-[ABCD].icns "$APP/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon-$ICON" "$APP/Contents/Info.plist"
 # Küche: Anrichten mit Vorlagen ins Bundle (das Menü „Küche“ ruft es mit /usr/bin/python3 auf).
 mkdir -p "$APP/Contents/Resources/kueche"
-cp "$ROOT/kueche/anrichten.py" "$ROOT/kueche/brigade.json" "$APP/Contents/Resources/kueche/"
+cp "$ROOT/kueche/anrichten.py" "$ROOT/kueche/codex_abgeben.py" "$ROOT/kueche/brigade.json" "$APP/Contents/Resources/kueche/"
 rsync -a --exclude '__pycache__' "$ROOT/kueche/vorlagen" "$APP/Contents/Resources/kueche/"
 
 # Lokal signieren: mit eigenem Zertifikat, falls angegeben, sonst ad hoc.

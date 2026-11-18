@@ -16,7 +16,7 @@ extension AppController {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude", isDirectory: true)
     }
 
-    /// Ordner mit `anrichten.py`, `brigade.json` und `vorlagen/` (scripts/build.sh kopiert `kueche/` ins Bundle).
+    /// Ordner mit Anrichten, Codex-Aufruf und Vorlagen. scripts/build.sh legt ihn im Bundle ab.
     /// Zum Ausprobieren ohne Bundle: `CLAUDEKARTE_KUECHE=<Repo>/kueche`.
     static func kuecheDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
         if let dir = environment["CLAUDEKARTE_KUECHE"], !dir.isEmpty { return URL(fileURLWithPath: dir, isDirectory: true) }
@@ -69,7 +69,7 @@ extension AppController {
         case .loaded(let b, _):
             brigade = b
         }
-        let model = KuecheMenu.make(brigade: brigade, busy: kuecheBusy)
+        let model = KuecheMenu.make(brigade: brigade, busy: kuecheBusy, configuredCodexModel: Self.configuredCodexModel())
         item.title = model.title
 
         sub.addItem(.sectionHeader(title: "Presets"))
@@ -111,6 +111,12 @@ extension AppController {
             menu.addItem(head)
             menu.addItem(.sectionHeader(title: "Modell"))
             for choice in role.models { menu.addItem(choiceItem(choice)) }
+            if role.role == .codex {
+                let input = NSMenuItem(title: "Modell-ID eingeben …", action: #selector(kuecheCodexModelAction), keyEquivalent: "")
+                input.target = self
+                input.isEnabled = role.canEnterModel
+                menu.addItem(input)
+            }
             menu.addItem(.sectionHeader(title: "Aufwand"))
             if let note = role.effortNote {
                 let line = NSMenuItem(title: note, action: nil, keyEquivalent: "")
@@ -131,8 +137,43 @@ extension AppController {
             sub.addItem(line)
         }
         info(weekShares.map { StatsText.weekLine($0) } ?? (tokenScanAt == nil ? "Diese Woche: wird im Hintergrund gelesen …" : StatsText.weekLine([])))
+        if let run = MenuModel.CodexRun.latest(claudeDirectory: Self.claudeDirectory()) {
+            let log = NSMenuItem(title: run.title, action: #selector(kuecheOpenCodexLog(_:)), keyEquivalent: "")
+            log.target = self
+            log.representedObject = run.logURL
+            sub.addItem(log)
+        } else {
+            info("Letzter Codex-Lauf: noch keiner")
+        }
         info(KuecheMenu.note)
         return item
+    }
+
+    private static func configuredCodexModel() -> String? {
+        let home: URL
+        if let path = ProcessInfo.processInfo.environment["CODEX_HOME"], !path.isEmpty {
+            home = URL(fileURLWithPath: path, isDirectory: true)
+        } else {
+            home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
+        }
+        guard let config = try? String(contentsOf: home.appendingPathComponent("config.toml"), encoding: .utf8) else { return nil }
+        return Brigade.configuredCodexModel(in: config)
+    }
+
+    @objc func kuecheCodexModelAction() {
+        guard !kuecheBusy, case .loaded(let brigade, _) = loadBrigade(),
+              let current = brigade.roles[.codex]?.model else { return }
+        guard let model = askName(title: "Codex-Modell ändern", info: "Gib die Modell-ID aus deiner Codex-Konfiguration ein.",
+                                  initial: current, button: "Übernehmen", placeholder: Brigade.codexDefault.model,
+                                  check: { raw in
+            Brigade.isCodexModelID(raw.trimmingCharacters(in: .whitespacesAndNewlines)) ? nil : "Die Modell-ID ist ungültig."
+        }), model != current else { return }
+        runKueche(.role(.codex, model: model, effort: nil))
+    }
+
+    @objc func kuecheOpenCodexLog(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func choiceItem(_ choice: KuecheMenu.Choice) -> NSMenuItem {
@@ -189,7 +230,8 @@ extension AppController {
     }
 
     /// Eingabe eines Namens; bei einem Problem wird erneut gefragt (mit Hinweis). Abbrechen ergibt `nil`.
-    private func askName(title: String, info: String, initial: String, button: String, check: (String) -> String?) -> String? {
+    private func askName(title: String, info: String, initial: String, button: String, placeholder: String = "z. B. Prüfung mit Opus",
+                         check: (String) -> String?) -> String? {
         var text = initial
         var problem: String?
         while true {
@@ -200,7 +242,7 @@ extension AppController {
             alert.addButton(withTitle: "Abbrechen")
             let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
             field.stringValue = text
-            field.placeholderString = "z. B. Prüfung mit Opus"
+            field.placeholderString = placeholder
             alert.accessoryView = field
             alert.window.initialFirstResponder = field
             NSApp.activate()

@@ -12,6 +12,7 @@ import stat
 import sys
 import unittest
 import uuid
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "kueche"))
@@ -43,10 +44,14 @@ def read(path):
 class Base(unittest.TestCase):
     def setUp(self):
         self.dir = os.path.join(ROOT, ".work", "tests-py", uuid.uuid4().hex)
-        self.claude = os.path.join(self.dir, "claude")
+        self.claude = os.path.join(self.dir, ".claude")
         os.makedirs(self.claude)
+        umgebung = patch.dict(os.environ, {"HOME": self.dir, "CLAUDE_CONFIG_DIR": ""})
+        umgebung.start()
+        self.addCleanup(umgebung.stop)
         self.settings = os.path.join(self.claude, "settings.json")
         self.brigade = os.path.join(self.claude, "sous-chef", "brigade.json")
+        self.codex = os.path.join(self.claude, "sous-chef", "codex.json")
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
@@ -235,6 +240,10 @@ class DateienTests(Base):
         self.assertIn(os.path.join(self.claude, "sous-chef", "plaene"), sous)
         self.assertIn("AskUserQuestion", sous)
         self.assertIn("beendest du deine Antwort", sous)
+        self.assertIn("Station: selbst | koch | commis | codex", sous)
+        self.assertIn(os.path.join(ROOT, "kueche", "codex_abgeben.py"), sous)
+        self.assertIn("--claude-dir " + self.claude, sous)
+        self.assertIn("Zum Schluss den Agent", sous)
 
     def test_idempotent(self):
         self.write_settings()
@@ -430,9 +439,62 @@ class BrigadeTests(Base):
         ausgewogen = b["presets"][0]["rollen"]
         self.assertEqual([(ausgewogen[r]["modell"], ausgewogen[r]["aufwand"]) for r in anrichten.ROLLEN],
                          [("fable", "high"), ("opus", "high"), ("sonnet", "medium"), ("sonnet", "medium"),
-                          ("haiku", "low"), ("sonnet", "high")])
+                          ("haiku", "low"), ("sonnet", "high"), ("gpt-6.2-sol", "high")])
         for p in b["presets"]:
             self.assertEqual(anrichten.hinweise(dict(b, rollen=p["rollen"])), [], p["name"])
+            self.assertEqual(p["rollen"]["codex"], {"modell": "gpt-6.2-sol", "aufwand": "high"})
+
+
+class CodexTests(Base):
+    def test_alte_brigade_und_presets_werden_migriert(self):
+        alt = json.loads(read(os.path.join(ROOT, "kueche", "brigade.json")))
+        for eintrag in [alt] + alt["presets"]:
+            del eintrag["rollen"]["codex"]
+        os.makedirs(os.path.dirname(self.brigade))
+        with open(self.brigade, "w", encoding="utf-8") as f:
+            json.dump(alt, f)
+        roh = read(self.brigade)
+        rc, out = self.run_tool("zeigen", "--json")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out)["aktiv"], "Ausgewogen")
+        self.assertEqual(json.loads(out)["rollen"]["codex"], {"modell": "gpt-6.2-sol", "aufwand": "high"})
+        self.assertEqual(read(self.brigade), roh)
+
+        self.run_tool("anrichten", "--apply", "--yes")
+        b = self.brigade_json()
+        standard = {"modell": "gpt-6.2-sol", "aufwand": "high"}
+        self.assertEqual(json.loads(read(self.codex)), standard)
+        self.assertTrue(all(p["rollen"]["codex"] == standard for p in b["presets"]))
+        self.assertEqual(stat.S_IMODE(os.stat(self.codex).st_mode), 0o600)
+
+    def test_codex_rolle_hat_eigene_datei_und_sicherung(self):
+        self.write_settings()
+        self.run_tool("anrichten", "--apply", "--yes")
+        codex_alt, brigade_alt = read(self.codex), read(self.brigade)
+        self.write_settings(SETTINGS)
+        self.run_tool("rolle", "codex", "--modell", "anbieter/modell-id", "--aufwand", "ultra", "--apply", "--yes")
+        neu = {"modell": "anbieter/modell-id", "aufwand": "ultra"}
+        self.assertEqual(json.loads(read(self.codex)), neu)
+        self.assertEqual(self.brigade_json()["rollen"]["codex"], neu)
+        self.assertEqual(read(self.settings), SETTINGS)
+
+        sicherung = os.path.join(self.claude, "sous-chef", "sicherungen", self.backups()[-1], "sous-chef")
+        self.assertEqual(read(os.path.join(sicherung, "codex.json")), codex_alt)
+        self.assertEqual(read(os.path.join(sicherung, "brigade.json")), brigade_alt)
+        for datei in ("codex.json", "brigade.json"):
+            shutil.copyfile(os.path.join(sicherung, datei), os.path.join(self.claude, "sous-chef", datei))
+        self.assertEqual(self.brigade_json()["rollen"]["codex"], json.loads(read(self.codex)))
+
+    def test_preset_uebernimmt_codex_und_prueft_aufwand(self):
+        self.run_tool("rolle", "codex", "--aufwand", "ultra", "--apply", "--yes")
+        self.assertFalse(os.path.exists(self.settings))
+        self.assertIn("geht nicht", self.run_fail("rolle", "codex", "--aufwand", "xhigh", "--apply", "--yes"))
+        self.assertIn("ungültige Modell-ID", self.run_fail("rolle", "codex", "--modell", "mit leerzeichen"))
+        self.run_tool("speichern", "Mit Codex", "--apply", "--yes")
+        self.run_tool("preset", "Sparsam", "--apply", "--yes")
+        self.assertEqual(json.loads(read(self.codex))["aufwand"], "high")
+        self.run_tool("preset", "Mit Codex", "--apply", "--yes")
+        self.assertEqual(json.loads(read(self.codex))["aufwand"], "ultra")
 
 
 if __name__ == "__main__":

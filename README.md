@@ -89,9 +89,9 @@ Im Menü stehen nur Sitzungen, die arbeiten, auf dich warten oder seit höchsten
 
 ### Küche (Sous Chef)
 
-Das Untermenü *Küche · <Preset>* legt fest, welches Modell welche Rolle in Claude Code übernimmt: **Berater** (`advisorModel`), **Chefkoch** (plant in `/sous-chef`), **Sous Chef** (Hauptmodell), **Koch**, **Commis** und **Prüfer** (Agents). Feste Presets: Ausgewogen, Sparsam, Volle Power. Dazu kommen eigene Presets, die du speichern, umbenennen und löschen kannst. Weicht die Besetzung von allen Presets ab, steht dort „Eigenes“. Die Zeile *Diese Woche* zeigt den Kostenanteil je Modell seit Montag.
+Im Untermenü *Küche · <Preset>* wählst du die Besetzung für **Berater** (`advisorModel`), **Chefkoch** (plant in `/sous-chef`), **Sous Chef** (Hauptmodell), **Koch**, **Commis**, **Prüfer** (Agents) und **Codex** (übernimmt abgegebene Bons). Die festen Presets heißen Ausgewogen, Sparsam und Volle Power. Eigene Presets kannst du speichern, umbenennen und löschen. Weicht die Besetzung von allen Presets ab, steht dort „Eigenes“. Die Zeile *Diese Woche* zeigt den Kostenanteil je Modell seit Montag.
 
-Die einzige Quelle ist `~/.claude/sous-chef/brigade.json`. Jeder Klick ruft `kueche/anrichten.py` aus dem App-Bundle auf. Das Skript erzeugt `~/.claude/agents/{commis,koch,pruefer}.md` und die Skills `sous-chef` und `brigade` aus `kueche/vorlagen/`. In `~/.claude/settings.json` setzt es nur `model`, `advisorModel` und `modelSettings.<Modell>.effortLevel`, im Text ersetzt, der Rest bleibt Byte für Byte gleich. Vorher sichert es alles nach `~/.claude/sous-chef/sicherungen/`. Von Hand:
+Die Besetzung steht in `~/.claude/sous-chef/brigade.json`. Beim Umstellen ruft die App `kueche/anrichten.py` aus dem Bundle auf. Das Skript erzeugt `~/.claude/agents/{commis,koch,pruefer}.md` und die Skills `sous-chef` und `brigade` aus `kueche/vorlagen/`. In `~/.claude/settings.json` setzt es nur `model`, `advisorModel` und `modelSettings.<Modell>.effortLevel`. Beim Anrichten sichert es die bisherigen Fassungen geänderter Dateien unter `~/.claude/sous-chef/sicherungen/`.
 
 ```bash
 python3 kueche/anrichten.py zeigen                  # Besetzung
@@ -99,7 +99,23 @@ python3 kueche/anrichten.py preset Sparsam          # Vorschau, schreibt nichts
 python3 kueche/anrichten.py preset Sparsam --apply  # sichern, nachfragen, schreiben
 ```
 
-Agents, Skills und Berater an/aus gelten sofort. Ein anderes Berater-Modell gilt nach `/clear`, das Hauptmodell ab der nächsten Sitzung. Handtests: [HANDTEST-KUECHE.md](HANDTEST-KUECHE.md).
+Agents, Skills und Berater an/aus gelten sofort. Ein anderes Berater-Modell gilt nach `/clear`, das Hauptmodell ab der nächsten Sitzung.
+
+#### Bons an Codex abgeben
+
+Alle drei festen Presets und ältere Brigaden verwenden für Codex `gpt-6.2-sol` mit Aufwand `high` als Standard. Im Codex-Untermenü kannst du auch das oben in `~/.codex/config.toml` hinterlegte Modell auswählen oder eine Modell-ID frei eingeben. Ist `CODEX_HOME` gesetzt, liest das Menü die Datei dort. Die Aufwände sind `low`, `medium`, `high` und `ultra`. Anrichten schreibt diese Besetzung nach `~/.claude/sous-chef/codex.json`. Beim Umstellen allein der Codex-Rolle werden `brigade.json` und `codex.json` aktualisiert.
+
+Aktualisiere die Skills einmal mit `python3 kueche/anrichten.py anrichten --apply`. Der Sous Chef gibt Bons der Station `codex` nach „los“ per Codex-CLI ab. Der Prüfer prüft danach die Abnahme im Projekt. Für einen echten Lauf muss `codex` im PATH der Claude-Code-Sitzung verfügbar und angemeldet sein. Das Skript nutzt `workspace-write` im gewählten Projektordner. Du kannst es auch direkt aufrufen.
+
+```bash
+kueche/codex_abgeben.py --trocken
+kueche/codex_abgeben.py --projekt "$PWD" bon.md
+kueche/codex_abgeben.py --projekt "$PWD" < bon.md
+```
+
+Ohne `codex.json` gilt die Standardbesetzung. Die Abgabe meldet Ergebnis, Exit-Code bei Fehlern und den Pfad zum Log mit Standardausgabe und Fehlerausgabe. Klick auf *Letzter Codex-Lauf* öffnet das neueste abgeschlossene Log unter `~/.claude/sous-chef/codex-laeufe/`. Wenn du eine Codex-Änderung zurücknehmen willst, kopiere die gesicherten Fassungen von `sous-chef/brigade.json` und `sous-chef/codex.json` aus demselben Sicherungsordner zurück. War eine Datei bei diesem Lauf neu, kannst du sie beim Zurücksetzen entfernen.
+
+Die Checkliste für Menü und Live-Abgabe steht in [HANDTEST-KUECHE.md](HANDTEST-KUECHE.md).
 
 ## Kostet das Tokens?
 

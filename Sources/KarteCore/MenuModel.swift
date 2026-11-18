@@ -6,6 +6,38 @@ import Foundation
 /// („▰▰▰▱▱▱▱▱▱▱ 3 von 7 · aktuelle Aufgabe") und ihre offenen Karten.
 /// Alle Texte sind einzeilig, gekürzt und gesäubert (`TextTools.display`).
 public struct MenuModel: Sendable, Equatable {
+    public struct CodexRun: Sendable, Equatable {
+        public let logURL: URL
+        public let date: Date
+        public let succeeded: Bool
+
+        public var title: String {
+            let time = date.formatted(Date.FormatStyle(date: .numeric, time: .standard, locale: Locale(identifier: "de_AT")))
+            return "Letzter Codex-Lauf: \(time) · \(succeeded ? "ok" : "Fehler")"
+        }
+
+        /// Fertige Logs tragen UTC-Zeit, Kennung und Ergebnis im Namen. So bleibt auch ein großes Log ungeöffnet.
+        public static func latest(claudeDirectory: URL) -> CodexRun? {
+            let directory = claudeDirectory.appendingPathComponent("sous-chef/codex-laeufe", isDirectory: true)
+            let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+            guard let files = try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
+            ) else { return nil }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = "yyyyMMdd-HHmmss"
+            for file in files.sorted(by: { $0.lastPathComponent > $1.lastPathComponent }) {
+                guard let name = file.lastPathComponent.wholeMatch(of: /codex-([0-9]{8}-[0-9]{6})-[0-9]{6}-[a-f0-9]{32}-(ok|fehler)\.log/),
+                      let values = try? file.resourceValues(forKeys: keys),
+                      values.isRegularFile == true, values.isSymbolicLink == false,
+                      let date = formatter.date(from: String(name.1)) else { continue }
+                return CodexRun(logURL: file, date: date, succeeded: name.2 == "ok")
+            }
+            return nil
+        }
+    }
+
     public struct Card: Sendable, Equatable {
         public var id: UUID
         public var title: String

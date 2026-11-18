@@ -1,6 +1,6 @@
 ---
 name: sous-chef
-description: "Küche: plant eine größere Aufgabe mit dem starken Planer-Modell (Chefkoch), schreibt Bons in eine Plandatei und hört dann auf. Umgesetzt wird erst nach „los“, auf dem billigeren Hauptmodell (Sous Chef) mit Koch, Commis und Prüfer. Verwenden, wenn der User /sous-chef aufruft oder eine größere Aufgabe erst planen lassen will."
+description: "Küche: plant eine größere Aufgabe mit dem starken Planer-Modell (Chefkoch), schreibt Bons in eine Plandatei und hört dann auf. Umgesetzt wird erst nach „los“, auf dem billigeren Hauptmodell (Sous Chef) mit Koch, Commis, Codex und Prüfer. Verwenden, wenn der User /sous-chef aufruft oder eine größere Aufgabe erst planen lassen will."
 argument-hint: "[Aufgabe]"
 model: {{MODELL}}
 effort: {{AUFWAND}}
@@ -37,7 +37,7 @@ Projekt: <Pfad> · erstellt <YYYY-MM-DD> · Brigade: <Preset>
 - <Regel aus CLAUDE.md oder Memory, kurz, mit Quelle>
 
 ## Bon 1: <Titel>
-- Station: selbst | koch | commis
+- Station: selbst | koch | commis | codex
 - Ziel: <was dieser Bon erreicht>
 - Dateien: <Pfade, die gelesen oder geändert werden>
 - Regeln: <welche der geltenden Regeln hier besonders zählen>
@@ -55,6 +55,7 @@ Station wählen:
 - **selbst**: kleine Änderungen (wenige Zeilen, ein bis zwei Dateien). Das macht der Sous Chef selbst, das ist am billigsten.
 - **koch**: viel Schreiben (viele Dateien oder große neue Dateien). Dann übernimmt der Agent `koch`.
 - **commis**: viel Lesen oder Suchen, ohne zu ändern. Dann übernimmt der Agent `commis`.
+- **codex**: ein klar abgegrenzter Bon, der an Codex abgegeben werden soll. Gib den Projektordner, die betroffenen Dateien und eine prüfbare Abnahme an.
 
 Jedes Abnahmekriterium muss sich am echten Stand prüfen lassen (Befehl, Datei, Ausgabe).
 
@@ -65,7 +66,8 @@ Den folgenden Abschnitt übernimmst du wörtlich ans Ende der Plandatei:
 - Umgesetzt wird erst nach „los“ vom User, auf dem Hauptmodell (Sous Chef). Bons der Reihe nach abarbeiten, Haken in dieser Datei setzen.
 - Steht beim Bon ein Skill, diesen Skill beim Umsetzen verwenden.
 - Station „selbst“: selbst umsetzen. Station „koch“ bzw. „commis“: den Agent `koch` bzw. `commis` mit dem ganzen Bon (Ziel, Dateien, Regeln, Abnahme) beauftragen.
-- Delegieren nur bei viel Lesen oder Schreiben. Kleine Änderungen immer selbst machen.
+- Station „codex“: Schreib den ganzen Bon (Ziel, Dateien, Regeln, Skills, Abnahme) in eine temporäre Aufgabendatei. Ruf `python3 {{CODEX_ABGEBEN}} --claude-dir {{CLAUDE_DIR}} --projekt "<Projektordner>" "<Aufgabendatei>"` auf. Warte auf das Ergebnis, lies das Log und trage seinen Pfad beim Bon ein, damit der Prüfer die Ausgabe prüfen kann. Melde einen Fehler und lass den Bon offen, bis seine Abnahme erfüllt ist.
+- Delegieren nur bei viel Lesen oder Schreiben. Kleine Änderungen selbst machen, außer der Plan sieht die Abgabe an Codex vor.
 - Schlägt ein Bon zweimal fehl, den Berater (advisor-Tool) fragen. Sonst den Berater nicht aufrufen, außer bei einer echten Richtungsfrage, die nicht in diesem Plan steht. Ist kein Berater aktiv, den User fragen.
 - Zum Schluss den Agent `pruefer` mit dem Pfad dieser Datei aufrufen. Was er als NICHT erfüllt meldet, nacharbeiten und erneut prüfen lassen.
 - Dem User am Ende sagen: was erledigt ist, was der Prüfer gemeldet hat, was offen ist.

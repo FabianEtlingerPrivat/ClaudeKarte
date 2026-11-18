@@ -7,7 +7,7 @@ import Foundation
 /// Skript mit einem `KuecheCommand` auf.
 public struct Brigade: Sendable, Equatable {
     public enum Role: String, CaseIterable, Sendable {
-        case berater, chefkoch, sous, koch, commis, pruefer
+        case berater, chefkoch, sous, koch, commis, pruefer, codex
 
         public var title: String {
             switch self {
@@ -17,6 +17,7 @@ public struct Brigade: Sendable, Equatable {
             case .koch: "Koch"
             case .commis: "Commis"
             case .pruefer: "Prüfer"
+            case .codex: "Codex"
             }
         }
 
@@ -29,22 +30,31 @@ public struct Brigade: Sendable, Equatable {
             case .koch: "Agent koch: schreibt viel"
             case .commis: "Agent commis: liest viel, nur lesen"
             case .pruefer: "Agent pruefer: prüft die Abnahme"
+            case .codex: "übernimmt abgegebene Bons"
             }
         }
 
-        /// Wählbare Aufwände. Der Berater hat keinen (Server-Werkzeug), der Sous Chef kein „max"
-        /// (settings.json nimmt es nicht an).
+        /// Wählbare Aufwände pro Rolle.
         public var efforts: [String] {
             switch self {
             case .berater: []
             case .sous: ["low", "medium", "high", "xhigh"]
+            case .codex: ["low", "medium", "high", "ultra"]
             default: Brigade.efforts
             }
         }
 
-        /// Wählbare Modelle (Kurznamen); beim Berater zusätzlich „aus".
+        /// Vorgeschlagene Modelle. Beim Berater zusätzlich „aus“.
         public var models: [String] {
-            self == .berater ? Brigade.aliases + [Brigade.advisorOff] : Brigade.aliases
+            switch self {
+            case .berater: Brigade.aliases + [Brigade.advisorOff]
+            case .codex: [Brigade.codexDefault.model]
+            default: Brigade.aliases
+            }
+        }
+
+        func modelLabel(_ model: String) -> String {
+            self == .codex ? model : Brigade.modelLabel(model)
         }
     }
 
@@ -67,6 +77,7 @@ public struct Brigade: Sendable, Equatable {
     public static let aliases = ["fable", "opus", "sonnet", "haiku"]
     public static let efforts = ["low", "medium", "high", "xhigh", "max"]
     public static let advisorOff = "off"
+    public static let codexDefault = Cast(model: "gpt-6.2-sol", effort: "high")
     /// Name der Besetzung, die zu keinem Preset passt (reserviert).
     public static let custom = "Eigenes"
     public static let maxNameLength = 40
@@ -79,7 +90,7 @@ public struct Brigade: Sendable, Equatable {
         self.presets = presets
     }
 
-    /// Liest `brigade.json` (Version 1). Unvollständige oder fremde Inhalte ergeben `nil`.
+    /// Liest brigade.json (Version 1). Ältere Besetzungen bekommen den Codex-Standard.
     public static func parse(_ data: Data) -> Brigade? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (object["version"] as? NSNumber)?.intValue == 1,
@@ -94,14 +105,36 @@ public struct Brigade: Sendable, Equatable {
     }
 
     private static func castMap(_ value: Any?) -> [Role: Cast]? {
-        guard let dict = value as? [String: Any], dict.count == Role.allCases.count else { return nil }
+        guard let dict = value as? [String: Any], dict.keys.allSatisfy({ Role(rawValue: $0) != nil }) else { return nil }
         var result: [Role: Cast] = [:]
         for role in Role.allCases {
+            if role == .codex, dict[role.rawValue] == nil {
+                result[role] = codexDefault
+                continue
+            }
             guard let entry = dict[role.rawValue] as? [String: Any],
                   let model = entry["modell"] as? String, let effort = entry["aufwand"] as? String else { return nil }
+            if role == .codex, !isCodexModelID(model) || !role.efforts.contains(effort) { return nil }
             result[role] = Cast(model: model, effort: effort)
         }
         return result
+    }
+
+    public static func isCodexModelID(_ model: String) -> Bool {
+        model.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._:\/-]*/) != nil
+    }
+
+    /// Liest einen einfachen TOML-Eintrag „model“ vor der ersten Tabelle.
+    public static func configuredCodexModel(in config: String) -> String? {
+        for line in config.split(whereSeparator: \.isNewline) {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("[") { break }
+            if let value = text.wholeMatch(of: /model[ \t]*=[ \t]*(?:"([^"]*)"|'([^']*)')[ \t]*(?:#.*)?/),
+               let model = (value.1 ?? value.2).map(String.init), isCodexModelID(model) {
+                return model
+            }
+        }
+        return nil
     }
 
     /// Erstes Preset mit genau dieser Besetzung; `nil` heißt „Eigenes".
@@ -147,6 +180,7 @@ public struct Brigade: Sendable, Equatable {
         case "medium": "mittel"
         case "high": "hoch"
         case "xhigh": "sehr hoch"
+        case "ultra": "äußerst hoch"
         case "max": "maximal"
         default: effort
         }
@@ -156,7 +190,7 @@ public struct Brigade: Sendable, Equatable {
     public func roleTitle(_ role: Role) -> String {
         guard let cast = roles[role] else { return role.title }
         let effort = role.efforts.isEmpty ? "" : " · " + Self.effortLabel(cast.effort)
-        return "\(role.title): \(Self.modelLabel(cast.model))\(effort)"
+        return "\(role.title): \(role.modelLabel(cast.model))\(effort)"
     }
 
     /// Eigenes Preset mit diesem Namen (Groß-/Kleinschreibung egal): Speichern würde es überschreiben.
@@ -228,6 +262,7 @@ public struct KuecheMenu: Sendable, Equatable {
         public var title: String
         public var models: [Choice]
         public var efforts: [Choice]
+        public var canEnterModel: Bool
         /// Statt der Aufwände (Berater): warum es keine gibt.
         public var effortNote: String?
     }
@@ -242,7 +277,7 @@ public struct KuecheMenu: Sendable, Equatable {
 
     public static let note = "Sofort: Agents, Skills, Berater an/aus · Berater-Modell nach /clear · Sous Chef ab der nächsten Sitzung"
 
-    public static func make(brigade: Brigade, busy: Bool) -> KuecheMenu {
+    public static func make(brigade: Brigade, busy: Bool, configuredCodexModel: String? = nil) -> KuecheMenu {
         let active = brigade.activePreset
         var presets = brigade.presets.map {
             Choice(title: $0.name, isOn: $0.name == active, isEnabled: !busy, command: .preset($0.name))
@@ -253,9 +288,12 @@ public struct KuecheMenu: Sendable, Equatable {
         let roles = Brigade.Role.allCases.map { role -> RoleMenu in
             let cast = brigade.roles[role]
             var modelNames = role.models
+            if role == .codex, let configuredCodexModel, !modelNames.contains(configuredCodexModel) {
+                modelNames.append(configuredCodexModel)
+            }
             if let current = cast?.model, !modelNames.contains(current) { modelNames.append(current) }
             let models = modelNames.map {
-                Choice(title: Brigade.modelLabel($0), isOn: $0 == cast?.model, isEnabled: !busy,
+                Choice(title: role.modelLabel($0), isOn: $0 == cast?.model, isEnabled: !busy,
                        command: $0 == cast?.model ? nil : .role(role, model: $0, effort: nil))
             }
             let efforts = role.efforts.map {
@@ -263,6 +301,7 @@ public struct KuecheMenu: Sendable, Equatable {
                        command: $0 == cast?.effort ? nil : .role(role, model: nil, effort: $0))
             }
             return RoleMenu(role: role, title: brigade.roleTitle(role), models: models, efforts: efforts,
+                            canEnterModel: role == .codex && !busy,
                             effortNote: role.efforts.isEmpty ? "Aufwand legt Claude Code fest" : nil)
         }
         return KuecheMenu(title: brigade.menuTitle + (busy ? " (richtet an …)" : ""), presets: presets,

@@ -7,7 +7,8 @@
     "sous": {"modell": "sonnet", "aufwand": "medium"},
     "koch": {"modell": "sonnet", "aufwand": "medium"},
     "commis": {"modell": "haiku", "aufwand": "low"},
-    "pruefer": {"modell": "sonnet", "aufwand": "high"}
+    "pruefer": {"modell": "sonnet", "aufwand": "high"},
+    "codex": {"modell": "gpt-6.2-sol", "aufwand": "high"}
   },
   "presets": [
     {
@@ -19,7 +20,8 @@
         "sous": {"modell": "sonnet", "aufwand": "medium"},
         "koch": {"modell": "sonnet", "aufwand": "medium"},
         "commis": {"modell": "haiku", "aufwand": "low"},
-        "pruefer": {"modell": "sonnet", "aufwand": "high"}
+        "pruefer": {"modell": "sonnet", "aufwand": "high"},
+        "codex": {"modell": "gpt-6.2-sol", "aufwand": "high"}
       }
     },
     {
@@ -31,7 +33,8 @@
         "sous": {"modell": "haiku", "aufwand": "medium"},
         "koch": {"modell": "haiku", "aufwand": "medium"},
         "commis": {"modell": "haiku", "aufwand": "low"},
-        "pruefer": {"modell": "sonnet", "aufwand": "medium"}
+        "pruefer": {"modell": "sonnet", "aufwand": "medium"},
+        "codex": {"modell": "gpt-6.2-sol", "aufwand": "high"}
       }
     },
     {
@@ -43,7 +46,8 @@
         "sous": {"modell": "opus", "aufwand": "high"},
         "koch": {"modell": "sonnet", "aufwand": "high"},
         "commis": {"modell": "haiku", "aufwand": "low"},
-        "pruefer": {"modell": "opus", "aufwand": "high"}
+        "pruefer": {"modell": "opus", "aufwand": "high"},
+        "codex": {"modell": "gpt-6.2-sol", "aufwand": "high"}
       }
     }
   ]

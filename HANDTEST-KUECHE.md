@@ -7,10 +7,10 @@ Hier steht, was sich automatisch **nicht** prüfen ließ. Hake ab, was klappt, u
 > - Die App ist mit `scripts/build.sh` gebaut und in `/Applications` installiert. Die alte v3-App liegt in `.work/app-backup-20261112-122039/`
 > - Eine Küche-Probe in der echten App hat im Testordner `.work/kueche-probe` „Sparsam“ und danach „Sous Chef → hoch“ angeklickt. Das Menü zeigte dann „Küche · Eigenes“. In der Kopie deiner settings.json haben sich nur `model`, `advisorModel` und `modelSettings` geändert
 > - Erstes echtes Anrichten nach deinem Ok: Preset Ausgewogen. Die Sicherung liegt in `~/.claude/sous-chef/sicherungen/20261112-122132/settings.json`
-> - Danach hast du entschieden, den Berater vorerst auszuschalten, wegen OpenBot (Punkt 5 unten). Seitdem ist `"advisorModel": "off"` gesetzt und die Küche zeigt „Eigenes“. Wieder einschalten: Küche → Berater → Fable 5.2, wenn OpenBot geklärt ist
+> - Danach hast du entschieden, den Berater vorerst auszuschalten, wegen OpenBot (Punkt 5 der damaligen Testergebnisse). Seitdem ist `"advisorModel": "off"` gesetzt und die Küche zeigt „Eigenes“. Wieder einschalten: Küche → Berater → Fable 5.2, wenn OpenBot geklärt ist
 > - Terminal-`claude` ist auf 2.1.322 aktualisiert. Die VS-Code-Erweiterung 2.1.322 ist installiert, das offene Fenster lief aber noch mit 2.1.319
 >
-> **Ergebnis der Tests aus Schritt 5** (echte Aufrufe mit claude 2.1.322):
+> **Ergebnis der damaligen Tests** (echte Aufrufe mit claude 2.1.322):
 > 1. Sonnet als Hauptmodell mit Fable als Berater geht. Fable wurde wirklich gefragt. Jeder Aufruf schickt aber den ganzen Verlauf mit (im Test 35K Tokens, ca. 0,30 $). Darum soll /sous-chef den Berater sparsam einsetzen.
 > 2. Ein Skill mit `model: fable` läuft wirklich auf Fable (`claude-fable-5-2`), aber nur bis zu deinem nächsten Prompt.
 > 3. `model` gilt erst ab der nächsten Sitzung. Beim Berater gilt **an/aus sofort**, auch in laufenden Sitzungen: Direkt nach dem ersten Anrichten hatte die laufende Sitzung das advisor-Werkzeug. Ein **Wechsel** des Berater-Modells gilt erst nach `/clear` oder `/compact`. Agents und Skills gelten sofort, nur der allererste Agent in einem neuen `~/.claude/agents` braucht einmal einen Neustart.
@@ -35,7 +35,7 @@ Hier steht, was sich automatisch **nicht** prüfen ließ. Hake ab, was klappt, u
 
 ## 2. Menü „Küche“
 
-- [ ] Im Menü steht „Küche · Eigenes“ (Berater ist aus). Darunter: Presets mit „✓ Eigenes“, „Als Preset speichern …“, dann die 6 Rollen mit Modell und Aufwand und die Zeile „Diese Woche: …“
+- [ ] Bei ausgeschaltetem Berater steht „Küche · Eigenes“. Darunter sind die Presets mit „✓ Eigenes“, „Als Preset speichern …“, die sieben Rollen mit Modell und Aufwand sowie „Diese Woche: …“.
 - [ ] „Diese Woche“ zeigt Anteile (z. B. „Opus 80 % · Sonnet 15 % · Haiku 5 %“). Direkt nach dem Start steht dort ein paar Minuten lang „wird im Hintergrund gelesen …“
 - [ ] Preset „Sparsam“ anklicken: Beim nächsten Öffnen steht „Küche · Sparsam“. `~/.claude/agents/koch.md` enthält `model: haiku`, und `~/.claude/settings.json` hat `"model": "haiku"` und `"advisorModel": "opus"`
 - [ ] Rolle ändern: Prüfer → Modell → Opus 5.5. Danach steht „Küche · Eigenes“ und unter Presets „✓ Eigenes“ (grau)
@@ -62,7 +62,15 @@ Hier steht, was sich automatisch **nicht** prüfen ließ. Hake ab, was klappt, u
 - [ ] Am Ende ruft er den `pruefer` auf und meldet je Kriterium erfüllt oder nicht erfüllt
 - [ ] Im Menü unter „Letzte 30 Tage“ bzw. „Diese Woche“ ist nach ein paar Tagen weniger Opus-Anteil zu sehen (damit misst du, ob es spart)
 
-## 5. Zurück auf den alten Stand (falls nötig)
+## 5. Codex auf deinem Mac
+
+- [ ] Starte die aus diesem Branch gebaute App aus `build/ClaudeKarte.app`. Prüfe unter *Küche → Codex*, dass alle drei festen Presets `gpt-6.2-sol` und „hoch“ anzeigen. Wähle „äußerst hoch“ und prüfe, dass beim nächsten Öffnen „Küche · Eigenes“ erscheint.
+- [ ] Wähle das in deiner Codex-Konfiguration hinterlegte Modell, sofern es vom Standard abweicht. Gib auch eine bekannte ID über „Modell-ID eingeben …“ ein und prüfe Haken und Rollenbeschriftung. Stelle danach dein gewünschtes Preset wieder ein.
+- [ ] Richte die aktualisierten Skills an. Starte in einem Git-Projekt `/sous-chef` mit einem Bon für die Station `codex`, zum Beispiel „Lass Codex den aktuellen Git-Branch ausgeben und prüfe ihn danach.“ Vor „los“ bleibt es beim Plan. Nach „los“ muss der Sous Chef den Logpfad nennen und der Prüfer die Abnahme am Projekt prüfen.
+- [ ] Öffne das Menü nach dem Lauf erneut. „Letzter Codex-Lauf“ zeigt Ortszeit und „ok“. Klick auf die Zeile und prüfe, ob sich das richtige Log mit der Antwort öffnet.
+- [ ] Prüfe den Fehlerfall mit einer Abgabe ohne `codex` im PATH. Bei Homebrew-Installation eignet sich `printf 'Testbon\n' | PATH=/usr/bin:/bin /usr/bin/python3 kueche/codex_abgeben.py`. Der Aufruf meldet „Codex fehlt im PATH“. Beim nächsten Öffnen zeigt das Menü „Fehler“ und öffnet dieses Log.
+
+## 6. Zurück auf den alten Stand (falls nötig)
 
 - settings.json zurück: `cp ~/.claude/sous-chef/sicherungen/20261112-122132/settings.json ~/.claude/settings.json`
 - Agents und Skills entfernen: `rm ~/.claude/agents/{commis,koch,pruefer}.md` und `rm -r ~/.claude/skills/{sous-chef,brigade}`

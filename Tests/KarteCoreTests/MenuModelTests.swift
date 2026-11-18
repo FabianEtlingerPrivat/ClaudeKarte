@@ -2,6 +2,36 @@ import Foundation
 import Testing
 @testable import KarteCore
 
+struct CodexRunMenuTests {
+    @Test func picksNewestCompletedLog() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let logs = home.appendingPathComponent("sous-chef/codex-laeufe")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let id = "1234567890abcdef1234567890abcdef"
+        let ok = logs.appendingPathComponent("codex-20261118-100000-100000-\(id)-ok.log")
+        let fehler = logs.appendingPathComponent("codex-20261118-100000-200000-\(id)-fehler.log")
+        let unfertig = logs.appendingPathComponent(".codex-zwischenstand.tmp")
+        let link = logs.appendingPathComponent("codex-20261118-110000-000000-\(id)-ok.log")
+        try Data().write(to: unfertig)
+        #expect(MenuModel.CodexRun.latest(claudeDirectory: home) == nil)
+        try Data().write(to: fehler)
+        try Data().write(to: ok)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: ok)
+
+        let neu = try #require(MenuModel.CodexRun.latest(claudeDirectory: home))
+        #expect(neu.logURL.lastPathComponent == fehler.lastPathComponent)
+        #expect(neu.date == ISO8601DateFormatter().date(from: "2026-11-18T10:00:00Z"))
+        #expect(neu.title.hasPrefix("Letzter Codex-Lauf: "))
+        #expect(neu.title.hasSuffix(" · Fehler"))
+        try FileManager.default.removeItem(at: fehler)
+        let vorher = try #require(MenuModel.CodexRun.latest(claudeDirectory: home))
+        #expect(vorher.logURL.lastPathComponent == ok.lastPathComponent)
+        #expect(vorher.title.hasSuffix(" · ok"))
+    }
+}
+
 @Suite("MenuModel", .serialized)
 @MainActor
 struct MenuModelTests {
